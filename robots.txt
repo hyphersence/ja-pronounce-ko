@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://hyphersence.github.io/ja-pronounce-ko/sitemap.xml
