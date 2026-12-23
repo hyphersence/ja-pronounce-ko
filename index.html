@@ -751,6 +751,7 @@ textarea::placeholder{color:var(--muted);font-weight:500;font-size:17px}
   --pk-t1:#fca5a5; --pk-t2:#fcd34d; --pk-t3:#6ee7b7; --pk-t4:#93c5fd; --pk-t5:#cbd5e1;
 }
 .pk-syl{ position:relative; display:inline-block; line-height:1.08; }
+.pk-chunk{ display:inline-block; max-width:100%; }
 .pk-has-ph{ padding-top:.52em; }
 .pk-has-ph::before{
   content:attr(data-ph); position:absolute; left:50%; top:0; transform:translateX(-50%);
@@ -1042,7 +1043,7 @@ var PARTNER_LINKS = { cambly: '', speakable: 'https://speakable.co.kr/gb/fromkei
    JA ENGINE — 일본어 → 한글 발음 (기본 엔진 · 오프라인)
    · 히라가나·가타카나 전 문자 규칙표
    · 장음(ー·모음 연장) / 촉음(っ) / ん 변이음 / 무성화(です·ます 끝)
-   · 상용 한자·단어 사전(약 590개) + 대표 문장 사전
+   · 상용 한자·단어 사전(기본 590개 + 대형 사전 JMdict common 5만+ 표제어) + 대표 문장 사전
    ============================================================ */
 function jaEsc(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
@@ -1156,7 +1157,7 @@ function jaIsKanaChar(ch){
 function jaIsKanjiChar(ch){
   if (!ch) return false;
   var c = ch.charCodeAt(0);
-  return (c >= 0x4E00 && c <= 0x9FFF) || ch === '々' || ch === '〆';
+  return (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF) || ch === '々' || ch === '〆';
 }
 function jaMoraAt(s, i){
   if (i >= s.length) return null;
@@ -1277,7 +1278,7 @@ try { PKD.bind(); } catch(e){}
 var JA_DEV_MORA = { 'き':1,'く':1,'し':1,'す':1,'ち':1,'つ':1,'ひ':1,'ふ':1,'ぴ':1,'ぷ':1,'きゅ':1,'しゅ':1,'ちゅ':1,'ひゅ':1,'ぴゅ':1 };
 var JA_VOICELESS_HEAD = 'かきくけこさしすせそたちつてとはひふへほぱぴぷぺぽ';
 function jaIsVoicelessMora(m){ if (!m) return false; if (m === 'っ') return true; return JA_VOICELESS_HEAD.indexOf(m.charAt(0)) >= 0; }
-function jaConvertKana(reading, endFlag){
+function jaConvertKana(reading, endFlag, nextChar){
   var s = jaToHira(reading);
   var syls = [];   /* {ko, weak, long, ph, tie} */
   var details = { }; /* tag → [detail…] */
@@ -1305,8 +1306,12 @@ function jaConvertKana(reading, endFlag){
     if (ch === 'ん'){
       var nv = jaMoraAt(s, i + 1);
       var nc;
-      if (!nv) nc = { jong: endFlag ? 21 : 4, label: endFlag ? 'ㅇ' : 'ㄴ' };
-      else {
+      if (!nv){
+        var hc = nextChar ? jaToHira(nextChar).charAt(0) : '';
+        if (hc && JA_ROW_M.indexOf(hc) >= 0) nc = { jong: 16, label: 'ㅁ' };
+        else if (hc && JA_ROW_K.indexOf(hc) >= 0) nc = { jong: 21, label: 'ㅇ' };
+        else nc = { jong: endFlag ? 21 : 4, label: endFlag ? 'ㅇ' : 'ㄴ' };
+      } else {
         var nm = nv.mora.charAt(0);
         if (JA_ROW_M.indexOf(nm) >= 0) nc = { jong: 16, label: 'ㅁ' };
         else if (JA_ROW_K.indexOf(nm) >= 0) nc = { jong: 21, label: 'ㅇ' };
@@ -1354,9 +1359,11 @@ function jaConvertKana(reading, endFlag){
       var base = JA_BASE_VOWEL[j] != null ? JA_BASE_VOWEL[j] : -1;
       var nm2 = nv2.mora;
       var longChar = null;
+      /* て·で + い(ています·ていねい)는 장음이 아니다 */
+      if ((mv.mora === 'て' || mv.mora === 'で') && nm2 === 'い') base = -1;
       if ((nm2 === 'う' || nm2 === 'お') && base === 8) longChar = '오';
       else if (nm2 === 'う' && base === 13) longChar = '우';
-      else if (nm2 === 'う' && base === 17) longChar = '유';
+      else if (nm2 === 'う' && base === 17) longChar = '우';
       else if ((nm2 === 'い' || nm2 === 'え') && base === 5) longChar = '에';
       else if (nm2 === 'あ' && base === 0) longChar = '아';
       else if (nm2 === 'い' && base === 20) longChar = '이';
@@ -2073,6 +2080,378 @@ var JDICT = Object.create(null);
 
 function jaHasTag(tk, t){ return tk && tk.tags && tk.tags.indexOf(t) >= 0; }
 
+/* ---------- 대형 사전 (JMdict common + KANJIDIC2) ---------- */
+var JA_BIG = null;          /* 표층형 → 히라가나 읽기 (가나 단어는 스스로) */
+var JA_KANJI_FB = null;     /* 한자 → {on, kun, ko} 단일 한자 폴백 */
+var JA_BIG_READY = false;
+var JA_PARTICLE = Object.create(null);
+(function(){
+  var ps = ('は が を に へ で と も の や か ね よ な さ ぞ ぜ わ ば から まで より だけ しか ばかり ほど ' +
+    'など くらい ぐらい とか でも なんか って ので のに けど けれど ながら とは には では にも へは ' +
+    'からは までは からも までも などは ばかりか どころか かも よね ものの くせに なんて だって たって ' +
+    'すら こそ さえ きり つつ とも なり たり たら だの かい だい にて ' +
+    'について にとって によると によれば によって に対して に関する として からには にしても にでも において における ' +
+    'しつつ しながら したり しても しないで しなくて すれば ' +
+    'してきました してきません してきませんでした してきた してきて してくる してきます していきます していきました していって していく してしまいます してしまいました してしまった してしまって してしまう').split(' ');
+  for (var i = 0; i < ps.length; i++) JA_PARTICLE[ps[i]] = 1;
+})();
+var JA_PARTICLE_LIST = (function(){
+  var out = [];
+  for (var k in JA_PARTICLE) out.push(k);
+  out.sort(function(a, b){ return b.length - a.length; });
+  return out;
+})();
+function jaInstallBigDict(rawBig, rawKanji){
+  try {
+    if (rawBig && !JA_BIG){
+      var map = Object.create(null);
+      var lines = String(rawBig).split('\n');
+      for (var i = 0; i < lines.length; i++){
+        var ln = lines[i];
+        if (!ln) continue;
+        var p = ln.indexOf('|');
+        if (p <= 0) continue;
+        var s = ln.slice(0, p), r = ln.slice(p + 1);
+        if (!s) continue;
+        map[s] = r || s;
+      }
+      JA_BIG = map;
+      JA_BIG_READY = true;
+    }
+    if (rawKanji && !JA_KANJI_FB){
+      var km = Object.create(null);
+      var kl = String(rawKanji).split('\n');
+      for (var j = 0; j < kl.length; j++){
+        var line = kl[j];
+        if (!line) continue;
+        var q = line.split('|');
+        if (q[0]) km[q[0]] = { on: q[1] || '', kun: q[2] || '', ko: q[3] || '' };
+      }
+      km['〆'] = { on: 'しめ', kun: 'しめ', ko: '절' };
+      JA_KANJI_FB = km;
+    }
+  } catch(e){}
+  try { jaDeinfCache = Object.create(null); } catch(e){}
+}
+function jaLookupSurface(sub){
+  var ent = JDICT[sub];
+  if (ent) return { hand: ent, reading: ent.reading };
+  if (JA_BIG){
+    var r = JA_BIG[sub];
+    if (r != null) return { hand: null, reading: r };
+  }
+  return null;
+}
+function jaHasKanjiStr(s){
+  for (var i = 0; i < s.length; i++) if (jaIsKanjiChar(s.charAt(i))) return true;
+  return false;
+}
+function jaEndsWith(s, suf){
+  return s.length >= suf.length && s.slice(s.length - suf.length) === suf;
+}
+/* 활용형 → 사전형 되돌리기 규칙 [표층 꼬리, 사전형 꼬리] */
+var JA_DEINF = [
+  ['ませんでした','ます'], ['ません','ます'], ['ました','ます'], ['ましょう','ます'], ['まして','ます'],
+  ['かったです','い'], ['くなかった','い'], ['く','い'], ['くない','い'], ['かった','い'], ['くて','い'], ['ければ','い'],
+  ['っている','う'], ['っている','つ'], ['っている','る'], ['っている','く'],
+  ['いてる','く'], ['いでる','ぐ'], ['してる','す'], ['してる','する'], ['んでる','ぬ'], ['んでる','ぶ'], ['んでる','む'],
+  ['ている','る'], ['てる','る'],
+  ['って','う'], ['って','つ'], ['って','る'], ['って','く'],
+  ['んで','ぬ'], ['んで','ぶ'], ['んで','む'],
+  ['いて','く'], ['いで','ぐ'], ['して','す'], ['して','する'], ['きて','くる'], ['て','る'],
+  ['ったら','う'], ['ったら','つ'], ['ったら','る'], ['ったら','く'],
+  ['んだら','ぬ'], ['んだら','ぶ'], ['んだら','む'], ['いたら','く'], ['いだら','ぐ'], ['したら','す'], ['きたら','くる'], ['たら','る'],
+  ['ったり','う'], ['ったり','つ'], ['ったり','る'], ['ったり','く'],
+  ['んだり','ぬ'], ['んだり','ぶ'], ['んだり','む'], ['いたり','く'], ['いだり','ぐ'], ['したり','す'], ['きたり','くる'], ['たり','る'],
+  ['っても','う'], ['っても','つ'], ['っても','る'], ['っても','く'],
+  ['んでも','ぬ'], ['んでも','ぶ'], ['んでも','む'], ['いても','く'], ['いでも','ぐ'], ['しても','す'], ['しても','する'], ['きても','くる'], ['ても','る'],
+  ['った','う'], ['った','つ'], ['った','る'], ['った','く'],
+  ['んだ','ぬ'], ['んだ','ぶ'], ['んだ','む'], ['いた','く'], ['いだ','ぐ'], ['した','す'], ['した','する'], ['きた','くる'], ['た','る'],
+  ['しなかった','する'], ['しなくて','する'], ['しなく','する'], ['しない','する'], ['なかった','ない'], ['なくて','ない'], ['ないで','ない'],
+  ['かない','く'], ['がない','ぐ'], ['さない','す'], ['たない','つ'], ['なない','ぬ'], ['ばない','ぶ'], ['まない','む'], ['らない','る'], ['わない','う'], ['ない','る'],
+  ['こう','く'], ['ごう','ぐ'], ['そう','す'], ['とう','つ'], ['のう','ぬ'], ['ぼう','ぶ'], ['もう','む'], ['ろう','る'], ['おう','う'], ['よう','る'], ['しよう','する'],
+  ['けば','く'], ['げば','ぐ'], ['せば','す'], ['てば','つ'], ['ねば','ぬ'], ['べば','ぶ'], ['めば','む'], ['れば','る'], ['えば','う'],
+  ['きます','く'], ['ぎます','ぐ'], ['します','す'], ['します','する'], ['ちます','つ'], ['にます','ぬ'], ['びます','ぶ'], ['みます','む'], ['ります','る'], ['います','う'], ['きます','くる'], ['ます','る']
+];
+var jaDeinfCache = Object.create(null);
+function jaDeinflect(surface){
+  if (jaDeinfCache[surface] !== undefined) return jaDeinfCache[surface];
+  var result = null;
+  if (!jaHasKanjiStr(surface) || !jaIsKanaChar(surface.charAt(surface.length - 1))){
+    jaDeinfCache[surface] = null;
+    return null;
+  }
+  var queue = [{ w: surface, steps: [] }];
+  var seen = Object.create(null);
+  seen[surface] = 1;
+  for (var qi = 0; qi < queue.length && qi < 140 && !result; qi++){
+    var cur = queue[qi];
+    if (cur.steps.length >= 4) continue;
+    for (var ri = 0; ri < JA_DEINF.length; ri++){
+      var from = JA_DEINF[ri][0], to = JA_DEINF[ri][1];
+      if (!jaEndsWith(cur.w, from)) continue;
+      if (cur.w.length - from.length + to.length < 2) continue;
+      var nw = cur.w.slice(0, cur.w.length - from.length) + to;
+      if (seen[nw]) continue;
+      seen[nw] = 1;
+      var steps2 = cur.steps.concat([[from, to]]);
+      var hit = jaLookupSurface(nw);
+      if (hit && jaHasKanjiStr(nw)){
+        var read = hit.reading, ok = true;
+        for (var k = steps2.length - 1; k >= 0; k--){
+          var f = steps2[k][0], t = steps2[k][1];
+          if (jaEndsWith(read, t)) read = read.slice(0, read.length - t.length) + f;
+          else { ok = false; break; }
+        }
+        if (ok){ result = { base: nw, reading: read, hit: hit }; break; }
+      }
+      queue.push({ w: nw, steps: steps2 });
+    }
+  }
+  jaDeinfCache[surface] = result;
+  return result;
+}
+/* 한자 낙하 읽기: 음독 이어붙이기 + 촉음(っ) 동화 */
+function jaSokuonJoin(parts){
+  var out = '';
+  for (var i = 0; i < parts.length; i++){
+    var p = parts[i] || '';
+    if (!p) continue;
+    if (out){
+      var last = out.charAt(out.length - 1);
+      var first = p.charAt(0);
+      if ((last === 'つ' || last === 'ち' || last === 'く' || last === 'き') &&
+          /[かきくけこさしすせそたちつてとはひふへほぱぴぷぺぽ]/.test(first)){
+        out = out.slice(0, -1) + 'っ';
+      }
+    }
+    out += p;
+  }
+  return out;
+}
+function jaKanjiReadAt(raw, start, len){
+  var parts = [];
+  var nextIsKana = (len === 1) && jaIsKanaChar(raw.charAt(start + 1));
+  var prevCh = '';
+  for (var i = 0; i < len; i++){
+    var ch = raw.charAt(start + i);
+    if (ch === '々') ch = prevCh || raw.charAt(start + i - 1);
+    else prevCh = ch;
+    var fb = JA_KANJI_FB ? JA_KANJI_FB[ch] : null;
+    var rd = '';
+    if (fb){
+      if (nextIsKana) rd = fb.kun || fb.on || fb.ko || '';
+      else rd = fb.on || fb.kun || fb.ko || '';
+    }
+    if (!rd) rd = 'う';
+    parts.push(rd);
+  }
+  return jaSokuonJoin(parts);
+}
+function jaTokenFromReading(raw, reading, endFlag, extra){
+  var cv = jaConvertKana(reading, endFlag);
+  var tok = {
+    raw: raw, reading: reading, ko: cv.ko, koHtml: cv.koHtml,
+    weakSegs: cv.weakSegs, syls: cv.syls, romaji: cv.romaji, mean: '',
+    tags: cv.tags, details: cv.details, guessed: true
+  };
+  if (extra){
+    for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) tok[k] = extra[k];
+  }
+  return tok;
+}
+function jaMakeParticleToken(surface, endFlag){
+  var ent = JDICT[surface];
+  var tok;
+  if (ent) tok = jaTokenFromEntry(ent, endFlag);
+  else {
+    var r = (JA_BIG && JA_BIG[surface]) ? JA_BIG[surface] : surface;
+    tok = jaTokenFromReading(surface, r, endFlag, null);
+  }
+  tok.particle = true;
+  if (!tok.tags) tok.tags = [];
+  if (tok.tags.indexOf('조사') < 0) tok.tags.push('조사');
+  if (!tok.details) tok.details = {};
+  if (!tok.details['조사']) tok.details['조사'] = ['조사'];
+  return tok;
+}
+var JA_MAX_WORD = 12;
+var JA_GRAMMAR = Object.create(null);
+(function(){
+  var gs = ('です ます でした ません ませんでした ましょう ですね でしょうか でしょう だろう だった じゃない じゃありません みたい らしい っぽい たい たくない たかった だ であり でして でございます なんです なのだ ' +
+    'する して した します しません しました しない しなかった すれば しよう しろ せず されて された させて させた させる しちゃう しちゃった しています していました していない していません していた してない してる している ' +
+    'いる います いた いました いない いません いなかった おく おきます おいた おいて しまう しまいます しまった しまって みる みます みた みて ください もらう もらいます もらった もらって くれる くれます くれた くれて いく いきます いった いって くる きます きた きて ある あります あった あって ない なかった なくて ほしい').split(' ');
+  for (var i = 0; i < gs.length; i++) JA_GRAMMAR[gs[i]] = 1;
+})();
+function jaScoreWord(sub, hand){
+  var L = sub.length, kc = 0;
+  for (var i = 0; i < L; i++) if (jaIsKanjiChar(sub.charAt(i))) kc++;
+  var sc;
+  if (kc > 0) sc = kc * 70 + (L - kc) * 10 + L * L * 30 + 30 + (hand ? 5 : 0);
+  else sc = L * 10 + L * L * 8 + 15 + (hand ? 5 : 0);
+  if (JA_COPULA_FORMS && JA_COPULA_FORMS.test(sub)) sc += 30;
+  return sc;
+}
+function jaSegmentJapaneseRun(raw, baseIndex, line){
+  var n = raw.length;
+  var NEG = -1e15;
+  var best = new Array(n + 1), choice = new Array(n + 1);
+  for (var x = 0; x <= n; x++){ best[x] = NEG; choice[x] = null; }
+  best[0] = 0;
+  function relax(end, sc, step){
+    if (sc > best[end]){ best[end] = sc; choice[end] = step; }
+  }
+  function attachParticles(i, k, W, wordStep){
+    for (var pi = 0; pi < JA_PARTICLE_LIST.length; pi++){
+      var P = JA_PARTICLE_LIST[pi];
+      if (raw.substr(k, P.length) !== P) continue;
+      if (wordStep && wordStep.kind === 'deinf' && P.length === 1 &&
+          /^(も|は|を|に|へ|で)$/.test(P) && /(た|だ)$/.test(wordStep.sub || '')) continue;
+      var k2 = k + P.length;
+      if (k2 > n) continue;
+      var pAfter = raw.charAt(k2);
+      if (pAfter === 'っ' || pAfter === 'ゃ' || pAfter === 'ゅ' || pAfter === 'ょ' || pAfter === 'ぁ' || pAfter === 'ぃ' || pAfter === 'ぅ' || pAfter === 'ぇ' || pAfter === 'ぉ') continue;
+      var sc2 = W + 40 + P.length * 20 + (P.length >= 3 ? (P.length - 2) * 45 : 0);
+      relax(k2, sc2, { type:'wordP', from:i, end:k2, word:wordStep, pLen:P.length });
+    }
+  }
+  for (var i = 0; i < n; i++){
+    if (best[i] <= NEG / 2) continue;
+    var base = best[i];
+    var c = raw.charAt(i);
+    var isKana = jaIsKanaChar(c);
+    var isKanji = jaIsKanjiChar(c);
+    if (isKana || isKanji){
+      /* 사전 단어·활용형 (가나로 시작해 한자로 이어지는 말도 포함: お願い 等) */
+      var maxL = Math.min(JA_MAX_WORD, n - i);
+      for (var L = 1; L <= maxL; L++){
+        var wsub = raw.substr(i, L);
+        var lastCh = wsub.charAt(L - 1);
+        var hasK = jaHasKanjiStr(wsub);
+        var isPw = !hasK && !!JA_PARTICLE[wsub];
+        if (!isPw){
+          var hit = jaLookupSurface(wsub);
+          if (hit){
+            var Wd = jaScoreWord(wsub, !!hit.hand);
+            relax(i + L, base + Wd, { type:'word', kind:'dict', from:i, len:L, sub:wsub, hit:hit });
+            attachParticles(i, i + L, base + Wd, { kind:'dict', from:i, len:L, sub:wsub, hit:hit });
+          }
+        }
+        if (!hasK && JA_GRAMMAR[wsub]){
+          var Wg = L * 15 + 55 + (L >= 3 ? (L - 2) * 40 : 0);
+          relax(i + L, base + Wg, { type:'word', kind:'grammar', from:i, len:L, sub:wsub });
+          attachParticles(i, i + L, base + Wg, { kind:'grammar', from:i, len:L, sub:wsub });
+        }
+        if (hasK && jaIsKanaChar(lastCh) && jaHasKanjiStr(wsub.slice(0, L - 1))){
+          var df = jaDeinflect(wsub);
+          if (df){
+            var Wf = (function(){ var kc = 0; for (var z = 0; z < L; z++) if (jaIsKanjiChar(wsub.charAt(z))) kc++; return kc * 70 + (L - kc) * 10 + L * L * 15 + 15; })();
+            relax(i + L, base + Wf, { type:'word', kind:'deinf', from:i, len:L, sub:wsub, hit:df });
+            attachParticles(i, i + L, base + Wf, { kind:'deinf', from:i, len:L, sub:wsub, hit:df });
+          }
+        }
+      }
+    }
+    if (isKanji){
+      /* 한자 낙하 */
+      var j = i;
+      while (j < n && jaIsKanjiChar(raw.charAt(j)) && (j - i) < JA_MAX_WORD) j++;
+      for (var k2 = i + 1; k2 <= j; k2++){
+        var L2 = k2 - i;
+        var sub2 = raw.substr(i, L2);
+        var Wk = L2 * 70 + L2 * L2 * 8 + 10;
+        relax(k2, base + Wk, { type:'word', kind:'kanjifb', from:i, len:L2, sub:sub2 });
+        attachParticles(i, k2, base + Wk, { kind:'kanjifb', from:i, len:L2, sub:sub2 });
+      }
+    }
+    if (isKana){
+      /* 가나 낙하 */
+      var jj = i;
+      while (jj < n && jaIsKanaChar(raw.charAt(jj)) && (jj - i) < JA_MAX_WORD) jj++;
+      for (var kk = i + 1; kk <= jj; kk++){
+        var Lk2 = kk - i;
+        var subk = raw.substr(i, Lk2);
+        var lastK = subk.charAt(Lk2 - 1);
+        if (lastK === 'っ' || lastK === 'ー') continue;
+        if ((c === 'っ' || c === 'ー') && Lk2 < 2) continue;
+        var Wka = Lk2 * 10 - 4;
+        relax(kk, base + Wka, { type:'word', kind:'kana', from:i, len:Lk2, sub:subk });
+      }
+    }
+    if (!isKana && !isKanji){
+      relax(i + 1, base + 1, { type:'other', from:i, len:1 });
+    }
+  }
+  var steps = [], p = n;
+  while (p > 0){ var stp = choice[p]; if (!stp) break; steps.unshift(stp); p = stp.from; }
+  var tokens = [];
+  function emitWord(w){
+    var absStart = w.from;
+    var endAbs = baseIndex + absStart + w.len;
+    var endFlag = jaIsPhraseEndAfter(line, endAbs);
+    var tok;
+    if (w.kind === 'dict'){
+      if (w.len === 1 && jaIsKanjiChar(w.sub) && jaIsKanjiChar(raw.charAt(w.from + 1))){
+        tok = jaTokenFromReading(w.sub, jaKanjiReadAt(raw, w.from, 1), endFlag, null);
+        if (w.hit.hand && w.hit.hand.mean) tok.mean = w.hit.hand.mean;
+      } else if (w.hit.hand) tok = jaTokenFromEntry(w.hit.hand, endFlag);
+      else tok = jaTokenFromReading(w.sub, w.hit.reading, endFlag, null);
+    } else if (w.kind === 'deinf'){
+      var mean = (w.hit && w.hit.hit && w.hit.hit.hand) ? w.hit.hit.hand.mean : '';
+      tok = jaTokenFromReading(w.sub, w.hit.reading, endFlag, null);
+      if (mean) tok.mean = mean;
+    } else if (w.kind === 'kanjifb'){
+      tok = jaTokenFromReading(w.sub, jaKanjiReadAt(raw, w.from, w.len), endFlag, null);
+    } else if (w.kind === 'grammar'){
+      tok = jaTokenFromReading(w.sub, w.sub, endFlag, null);
+    } else {
+      tok = jaTokenFromKana(w.sub, w.sub, endFlag);
+    }
+    tokens.push(tok);
+  }
+  for (var s = 0; s < steps.length; s++){
+    var st = steps[s];
+    if (st.type === 'word'){
+      emitWord(st);
+    } else if (st.type === 'wordP' || st.type === 'wordPP'){
+      emitWord(st.word);
+      var pstart = st.word.from + st.word.len;
+      tokens.push(jaMakeParticleToken(raw.substr(pstart, st.pLen),
+        jaIsPhraseEndAfter(line, baseIndex + pstart + st.pLen)));
+      if (st.type === 'wordPP'){
+        var pstart2 = pstart + st.pLen;
+        tokens.push(jaMakeParticleToken(raw.substr(pstart2, st.qLen),
+          jaIsPhraseEndAfter(line, baseIndex + pstart2 + st.qLen)));
+      }
+    } else {
+      var piece2 = raw.substr(st.from, st.len || 1);
+      tokens.push({ type:'unknown', raw: piece2, reading:'', ko:'', koHtml: jaEsc(piece2), weakSegs:[], romaji:'', mean:'', tags:[], details:{}, guessed:true });
+    }
+  }
+
+  /* 토큰 경계를 넘는 ん 받침 동화: パキスタン+が → 파키스탕가 */
+  for (var ti = 0; ti < tokens.length - 1; ti++){
+    var tka = tokens[ti], tkb = tokens[ti + 1];
+    if (!tka || !tkb) continue;
+    if (tka.type === 'punct' || tka.type === 'other' || tka.type === 'unknown') continue;
+    if (tkb.type === 'punct' || tkb.type === 'other' || tkb.type === 'unknown') continue;
+    if (tka.koOverride) continue;
+    if (!tka.reading) continue;
+    var hra = jaToHira(tka.reading);
+    if (hra.charAt(hra.length - 1) !== 'ん') continue;
+    if (!tkb.reading) continue;
+    var nch = jaToHira(tkb.reading).charAt(0);
+    if (nch === 'っ' || nch === 'ー' || nch === 'ん') continue;
+    try {
+      var cvn = jaConvertKana(tka.reading, false, nch);
+      tka.ko = cvn.ko; tka.koHtml = cvn.koHtml; tka.weakSegs = cvn.weakSegs; tka.syls = cvn.syls;
+      tka.tags = cvn.tags; tka.details = cvn.details;
+    } catch(e){}
+  }
+  return tokens;
+}
+
+
 /* ---------- 문장 사전 (대표 문장 20개) ---------- */
 var JA_SENT_DB = [
   { s:"こんにちは。", ko:"곤니치와", mean:"안녕하세요", rules:[["ん","こんにちは의 'ん'은 'に' 앞에서 ㄴ 받침으로 들려요(곤니치와)."],["조사","인사말 끝의 'は'는 '와'로 읽어요."]] },
@@ -2147,97 +2526,13 @@ function jaTokenFromKana(reading, raw, endFlag){
     tags: cv.tags, details: cv.details, guessed: true
   };
 }
-function jaDictBeginsAt(raw, pos){
-  var maxLen = Math.min(8, raw.length - pos);
-  for (var len = maxLen; len >= 1; len--){
-    if (JDICT[raw.substr(pos, len)]) return true;
-  }
-  return false;
-}
-function jaSegmentJapaneseRun(raw, baseIndex, line){
-  var n = raw.length;
-  var NEG = -1e9;
-  var best = [], choice = [];
-  for (var x = 0; x <= n; x++){ best.push(NEG); choice.push(null); }
-  best[0] = 0;
-  for (var i = 0; i < n; i++){
-    if (best[i] <= NEG / 2) continue;
-    var c = raw.charAt(i);
-    /* 사전 단어 후보 (최장 8글자) */
-    var maxLen = Math.min(8, n - i);
-    for (var len = 1; len <= maxLen; len++){
-      var sub = raw.substr(i, len);
-      var ent = JDICT[sub];
-      if (!ent) continue;
-      var isParticle = /^조사/.test(ent.mean);
-      var sc;
-      if (isParticle && len === 1){
-        /* 한 글자 조사는 앞뒤가 말이 될 때만 조사로 인정한다.
-           (がっこう의 'が'처럼 가나 낱말 안의 글자와 헷갈리지 않게) */
-        var nextCh = raw.charAt(i + 1);
-        var okParticle = (i + 1 >= n) || !jaIsKanaChar(nextCh) || jaDictBeginsAt(raw, i + 1);
-        if (!okParticle) continue;
-        sc = 13;
-      } else {
-        sc = len * 10 + (len > 1 ? 4 : 0) + (isParticle ? 1 : 3);
-      }
-      if (best[i] + sc > best[i + len]){
-        best[i + len] = best[i] + sc;
-        choice[i + len] = { type:'dict', from:i, len:len, ent: ent };
-      }
-    }
-    /* 사전에 없는 가나 덩어리 */
-    if (jaIsKanaChar(c)){
-      var j = i;
-      while (j < n && jaIsKanaChar(raw.charAt(j))) j++;
-      for (var k = i + 1; k <= j; k++){
-        var sc2 = (k - i) * 5;
-        if (best[i] + sc2 > best[k]){
-          best[k] = best[i] + sc2;
-          choice[k] = { type:'kana', from:i, len:k - i };
-        }
-      }
-    } else if (jaIsKanjiChar(c)){
-      var j2 = i;
-      while (j2 < n && jaIsKanjiChar(raw.charAt(j2))) j2++;
-      for (var k2 = i + 1; k2 <= j2; k2++){
-        var sc3 = (k2 - i) * 1;
-        if (best[i] + sc3 > best[k2]){
-          best[k2] = best[i] + sc3;
-          choice[k2] = { type:'unknown', from:i, len:k2 - i };
-        }
-      }
-    } else {
-      if (best[i] + 1 > best[i + 1]){
-        best[i + 1] = best[i] + 1;
-        choice[i + 1] = { type:'unknown', from:i, len:1 };
-      }
-    }
-  }
-  var steps = [], p = n;
-  while (p > 0){ var stp = choice[p]; steps.unshift(stp); p = stp.from; }
-  var tokens = [];
-  for (var s = 0; s < steps.length; s++){
-    var st = steps[s];
-    var piece = raw.substr(st.from, st.len);
-    var endFlag = jaIsPhraseEndAfter(line, baseIndex + st.from + st.len);
-    if (st.type === 'dict'){
-      tokens.push(jaTokenFromEntry(st.ent, endFlag));
-    } else if (st.type === 'kana'){
-      tokens.push(jaTokenFromKana(piece, piece, endFlag));
-    } else {
-      tokens.push({ type:'unknown', raw: piece, reading:'', ko:'', koHtml: jaEsc(piece), weakSegs:[], romaji:'', mean:'', tags:[], details:{}, guessed:true });
-    }
-  }
-  return tokens;
-}
 function jaSegmentLine(line){
   var tokens = [];
-  var re = /[\u3040-\u30FF\u4E00-\u9FFF\u3005〆ー]+|[A-Za-z]+|[0-9０-９]+|[^\s]/g;
+  var re = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\u3005〆ー]+|[A-Za-z]+|[0-9０-９]+|[^\s]/g;
   var m;
   while ((m = re.exec(line))){
     var raw = m[0];
-    if (/^[\u3040-\u30FF\u4E00-\u9FFF\u3005〆ー]/.test(raw)){
+    if (/^[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\u3005〆ー]/.test(raw)){
       tokens = tokens.concat(jaSegmentJapaneseRun(raw, m.index, line));
     } else if (/^[A-Za-z0-9０-９]/.test(raw)){
       tokens.push({ type:'other', raw: raw, ko: raw, romaji: raw, tags:[], details:{} });
@@ -2288,37 +2583,65 @@ function jaDedupeRules(rules){
 }
 
 /* ---------- 한 줄 분석 ---------- */
+var JA_SURU_FORMS = /^(し|する|して|した|します|しません|しました|しない|しなかった|すれば|しよう|しろ|せず|されて|された|させて|させた|させる|しちゃ|しちゃう|しちゃった|しています|していました|していない|していません|していた|してない|してる|している|してしまった|してしまう|してきました|してきた|してきて|してくる|してきます|していきます|していきました|していく|してしまいます|してしまいました|してしまって)$/;
+var JA_TE_AUX = /^(いる|います|いた|いました|いない|いません|いなかった|おく|おきます|おいた|おいて|しまう|しまいます|しまった|しまって|みる|みます|みた|みて|もらう|もらいます|もらった|もらって|くれる|くれます|くれた|くれて|いく|いきます|いった|いって|くる|きます|きました|きません|きました|きた|きて|ある|あります|あった|あって|ない|なかった|なくて)$/;
+var JA_COPULA_FORMS = /^(です|ます|でした|ません|ませんでした|じゃない|じゃありません|ですね|ましょう|でしょうか|でしょう|だろう|だ|だった|であり|でして|でございます|みたい|らしい|っぽい|たい|たくない|たかった)$/;
 function jaIsGlueToken(tk){
   if (!tk || tk.type === 'punct' || tk.type === 'other' || tk.type === 'unknown') return false;
-  if (jaHasTag(tk, '조사')) return true;
+  if (tk.particle || jaHasTag(tk, '조사')) return true;
   var s = tk.raw;
-  return /^(です|ます|でした|ません|じゃない|ですね|ましょう)$/.test(s);
+  return JA_COPULA_FORMS.test(s);
+}
+function jaAllKanjiStr(x){
+  if (!x) return false;
+  for (var i = 0; i < x.length; i++) if (!jaIsKanjiChar(x.charAt(i))) return false;
+  return true;
+}
+function jaShouldGlue(tk, prevTok){
+  if (!tk || tk.type === 'punct' || tk.type === 'other' || tk.type === 'unknown') return false;
+  if (jaIsGlueToken(tk)) return true;
+  if (!prevTok || prevTok.type === 'punct' || prevTok.type === 'other' || prevTok.type === 'unknown') return false;
+  if (jaIsGlueToken(prevTok)) return false;
+  if (jaAllKanjiStr(tk.raw) && jaAllKanjiStr(prevTok.raw)) return true;
+  var s = tk.raw || '';
+  if (JA_SURU_FORMS.test(s)) return true;
+  if (JA_TE_AUX.test(s) && /[てで]$/.test(prevTok.raw || '')) return true;
+  return false;
 }
 function jaJoinTokens(tokens, htmlMode){
   var ko = '', romaji = '', prevKind = null;
+  var htmlOut = '', hbuf = '';
+  function hflush(){ if (hbuf){ htmlOut += '<span class="chunk pk-chunk">' + hbuf + '</span>'; hbuf = ''; } }
   for (var i = 0; i < tokens.length; i++){
     var tk = tokens[i];
-    var piece = htmlMode ? (tk.koHtml != null ? tk.koHtml : jaEsc(tk.ko || tk.raw)) : (tk.ko || tk.raw);
+    var piecePlain = tk.ko || tk.raw;
+    var pieceHtml = (tk.koHtml != null ? tk.koHtml : jaEsc(tk.ko || tk.raw));
     var rom = tk.romaji != null ? tk.romaji : tk.raw;
     if (tk.type === 'punct'){
       var PMAP = { '。':'.', '、':', ', '．':'.', '，':', ', '！':'!', '？':'?', '…':'…' };
       rom = PMAP[tk.raw] != null ? PMAP[tk.raw] : '';
-      if (tk.raw === '、' || tk.raw === '，'){ piece = ', '; }
+      if (tk.raw === '、' || tk.raw === '，'){ piecePlain = ', '; pieceHtml = ', '; }
     }
     if (tk.type === 'punct' || tk.type === 'other' || tk.type === 'unknown'){
-      ko += piece; romaji += rom;
+      ko += piecePlain; romaji += rom;
+      if (htmlMode){
+        if (tk.type === 'punct' && hbuf) hbuf += pieceHtml;
+        else { hflush(); hbuf += pieceHtml; hflush(); }
+      }
       prevKind = tk.type;
       continue;
     }
     var needSpace = false;
     if (i > 0 && prevKind !== 'punct'){
-      if (!jaIsGlueToken(tk)) needSpace = true;
+      if (!jaShouldGlue(tk, tokens[i - 1])) needSpace = true;
     }
-    if (needSpace){ ko += ' '; romaji += ' '; }
-    ko += piece; romaji += rom;
+    if (needSpace){ ko += ' '; romaji += ' '; if (htmlMode){ hflush(); htmlOut += ' '; } }
+    ko += piecePlain; romaji += rom;
+    if (htmlMode) hbuf += pieceHtml;
     prevKind = tk.type || 'word';
   }
-  return { ko: ko, romaji: romaji };
+  if (htmlMode) hflush();
+  return { ko: htmlMode ? htmlOut : ko, romaji: romaji };
 }
 function jaWordsFromTokens(tokens){
   var words = [];
@@ -2454,19 +2777,47 @@ function chunkSegHtml(text, segs, weakWhole, pkHtml){
   if(pos < text.length) out += esc(text.slice(pos));
   return '<span class="chunk">'+out+'</span>';
 }
-/* 자막 끊어 읽기: 덩어리(단어) 경계에서 12글자 안팎이 되면 슬래시(/)를 넣는다 */
+/* 자막 끊어 읽기: 쉼표나 조사·서술어 뒤(구절 경계)에서 14글자 안팎이 되면 슬래시(/)를 넣는다.
+   단어 한가운데는 절대로 쪼개지 않는다. 문장 끝 구두점은 앞 덩어리에 붙어 있다. */
 function jaCaptionGroups(a){
   var chunks = a.connected || [];
-  var groups = [], start = 0, len = 0;
-  for(var i = 0; i < chunks.length; i++){
-    var L = String(chunks[i] || "").length;
-    if(i > start && len + L > 12){
-      groups.push([start, i]);
-      start = i; len = 0;
+  var wordsOf = a.connectedWords || [];
+  var groups = [];
+  var MAXC = 14, MINC = 4;
+  function clen(s){ return String(s || '').length; }
+  function endsComma(ix){ return /[、，,]$/.test(String(chunks[ix] || '')); }
+  function endsParticle(ix){
+    var w = wordsOf[ix];
+    if (!w || !w.length) return false;
+    var last = w[w.length - 1];
+    if (JA_PARTICLE[last]) return true;
+    if (JA_COPULA_FORMS && JA_COPULA_FORMS.test(last)) return true;
+    return /(は|が|を|に|へ|で|と|も|の|や|か|ね|よ|な|さ|から|まで|より|だけ|しか|ほど|など|くらい|ぐらい|ば|し|って|について|として)$/.test(last);
+  }
+  var start = 0, len = 0;
+  for (var i = 0; i < chunks.length; i++){
+    var L = clen(chunks[i]);
+    if (i > start && len + L > MAXC){
+      var cut = i;
+      for (var k = i - 1; k >= start; k--){
+        if (endsComma(k)){ cut = k + 1; break; }
+      }
+      if (cut === i){
+        var acc = 0;
+        for (var k2 = start; k2 < i; k2++){
+          acc += clen(chunks[k2]);
+          if (acc >= MINC && endsParticle(k2)) cut = k2 + 1;
+        }
+      }
+      if (cut <= start) cut = i;
+      groups.push([start, cut]);
+      start = cut;
+      len = 0;
+      for (var r = start; r < i; r++) len += clen(chunks[r]);
     }
     len += L;
   }
-  if(chunks.length) groups.push([start, chunks.length]);
+  if (chunks.length && start < chunks.length) groups.push([start, chunks.length]);
   return groups;
 }
 function captionChunkHtml(a){
@@ -2507,7 +2858,16 @@ function analyzeCaptions(text){
   var tokens = r ? (r.tokens && r.tokens.length ? r.tokens : jaSegmentLine(text)) : [];
   if(!tokens.length) tokens = jaSegmentLine(text);
   var chunks = [], weak = [], segs = [], wordsOf = [], metas = [];
-  for(var i = 0; i < tokens.length; i++){
+  var dbParts = (r && r.db && r.koText) ? String(r.koText).split(' ') : null;
+  if(dbParts && dbParts.length){
+    for(var di = 0; di < dbParts.length; di++){
+      var dpiece = dbParts[di];
+      if(!dpiece) continue;
+      var dplain = dpiece.replace(/[\[\]]/g, '');
+      chunks.push(dplain); weak.push(false); segs.push([]); wordsOf.push([dplain]); metas.push(null);
+    }
+  }
+  for(var i = 0; i < (dbParts && dbParts.length ? 0 : tokens.length); i++){
     var tk = tokens[i];
     if(tk.type === "punct"){
       var pm = (tk.raw === "、" || tk.raw === "，") ? "," : tk.raw;
@@ -2519,8 +2879,8 @@ function analyzeCaptions(text){
       chunks.push(tk.raw); weak.push(false); segs.push([]); wordsOf.push([]); metas.push([]);
       continue;
     }
-    if(chunks.length && jaIsGlueToken(tk)){
-      /* 조사·です·ます는 앞 단어에 붙여 쓴다 (토이레와 도코데스카) */
+    if(chunks.length && jaShouldGlue(tk, i > 0 ? tokens[i - 1] : null)){
+      /* 조사·조동사·활용 꼬리는 앞 단어에 붙여 쓴다 (토이레와 도코데스카) */
       var prevLen = chunks[chunks.length - 1].length;
       var wsegs = tk.weakSegs || [];
       for(var si = 0; si < wsegs.length; si++) segs[segs.length - 1].push({ start: prevLen + wsegs[si].start, len: wsegs[si].len });
@@ -2539,7 +2899,11 @@ function analyzeCaptions(text){
   if(!chunks.length && r && r.koText){ chunks = [r.koText]; weak = [false]; segs = [[]]; wordsOf = [[]]; metas = [null]; }
   var pkHtmls = null;
   try {
-    pkHtmls = chunks.map(function(c, ix){ return PKD.jaChunk(c, metas[ix], segs[ix], weak[ix]); });
+    if(dbParts && dbParts.length){
+      pkHtmls = dbParts.filter(function(x){ return !!x; }).map(function(p){ return PKD.jaKoText(p); });
+    } else {
+      pkHtmls = chunks.map(function(c, ix){ return PKD.jaChunk(c, metas[ix], segs[ix], weak[ix]); });
+    }
   } catch(e){ pkHtmls = null; }
   var notes = [];
   if(r && r.rules){
@@ -3909,6 +4273,27 @@ function updateOverlay(idx){
   overlayEn.classList.toggle("hide", !ytState.showEnglish);
   capOverlay.classList.toggle("long", (c.ko || "").length > 30 || c.en.length > 30);
   capOverlay.classList.remove("hide");
+}
+function jaRefreshAfterDict(){
+  analyzeCache = {}; analyzeCacheKeys = [];
+  var caps = ytState.captions;
+  if(!caps || !caps.length) return;
+  for(var i = 0; i < caps.length; i++){
+    var c = caps[i];
+    try{
+      var a = analyze(c.en, { skipTranslation: true });
+      var cap = captionChunkHtml(a);
+      c.ko = cap.text;
+      c.koHtml = cap.html;
+      var el = ytState.capLineEls && ytState.capLineEls[i];
+      if(el && el.querySelector){
+        var koEl = el.querySelector('.cap-ko');
+        if(koEl) koEl.innerHTML = c.koHtml;
+      }
+    }catch(e){}
+  }
+  try{ updateOverlay(ytState.activeIdx); }catch(e){}
+  try{ setDownloadButtons(!!caps.length); }catch(e){}
 }
 function setActiveCaption(idx, scroll){
   if(idx === ytState.activeIdx) return;
@@ -5363,6 +5748,22 @@ updateAddressVerdict();
     document.addEventListener("DOMContentLoaded", autoLoadFromQuery);
   else
     autoLoadFromQuery();
+})();
+
+/* ===== 일본어 대형 사전(ja_dict.js) 비동기 로드: 불러오면 지금 화면을 바로 다시 그린다 ===== */
+(function(){
+  function jaApplyBigDict(){
+    if (typeof window.JA_BIGDICT_RAW !== 'string') return;
+    try { jaInstallBigDict(window.JA_BIGDICT_RAW, window.JA_KANJI_RAW || ''); } catch(e){ return; }
+    try { jaRefreshAfterDict(); } catch(e){}
+  }
+  if (typeof window.JA_BIGDICT_RAW === 'string'){ jaApplyBigDict(); return; }
+  var s = document.createElement('script');
+  s.src = 'ja_dict.js';
+  s.async = true;
+  s.onload = jaApplyBigDict;
+  s.onerror = function(){};
+  document.head.appendChild(s);
 })();
 </script>
 <script data-goatcounter="https://hyphersence.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
