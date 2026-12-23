@@ -1,0 +1,4540 @@
+<!doctype html>
+<!--
+  ============================================================
+  일본어 발음 한글 변환기 — 피클(Pickle) 구현 안내 (2026-12-23)
+  ============================================================
+  이 파일 하나로 끝나는 단일 HTML 앱입니다. 빌드·npm·모듈(import/export)이
+  없고, CSS와 JS가 전부 이 파일 안에 들어 있습니다. 별도 이미지 파일도
+  없습니다(추천 썸네일은 유튜브 공개 썸네일 주소를 씁니다).
+
+  [동작]
+  1. 유튜브 영상 주소를 넣으면 일본어 자막(ja, 자동 생성 포함)을 여러 길로
+     동시에 가져와 한글 발음 자막으로 바꿔 영상 위에 띄운다.
+  2. 자막이 없거나 OTT 영상이면 아래 붙여넣기 칸에 일본어 자막을 붙여넣거나
+     자막 파일(.srt · .vtt)을 올린다.
+  3. 변환(일본어 → 한글 발음·뜻)은 전부 기기 안에서 돌아갑니다. 서버 없음.
+
+  [엔진 규칙]
+  - 히라가나·가타카나 전 문자 규칙표 + 상용 한자·단어 사전(약 610개)
+  - 장음(ー·모음 연장) / 촉음(っ) / ん 변이음(ㄴ·ㅁ·ㅇ) / 무성화(です·ます 끝)
+  - 사전에 없는 말은 가나 규칙으로, 사전에 없는 한자는 그대로 표시
+
+  [요소 id와 함수 이름을 바꾸면 버튼이 끊깁니다. 디자인만 바꾸세요.]
+  ============================================================
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>일본어 발음 한글 변환기</title>
+<style>
+:root{
+  --bg:#e9eef9; --bg2:#dfe8fb; --card:#ffffff; --card2:#f4f7ff;
+  --ink:#101a33; --muted:#5b6b8c; --line:#d7e0f2;
+  --blue:#2451e6; --blue-ink:#ffffff; --coral:#ff5636; --mint:#078a68;
+  --mint-bg:#e2f5ee; --amber-bg:#fff3d9; --amber-ink:#7a5200;
+  --coral-bg:#ffe9e3; --coral-ink:#9c2b12;
+  --chip:#eef2fd; --shadow:0 18px 44px rgba(24,44,110,.14);
+  --radius:22px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0a0f22; --bg2:#0e1734; --card:#151d38; --card2:#1a2447;
+    --ink:#eef2ff; --muted:#a5b3d6; --line:#2a3866;
+    --blue:#6f8fff; --blue-ink:#0a1230; --coral:#ff7a5c; --mint:#3fd3a8;
+    --mint-bg:#12362c; --amber-bg:#3a2f10; --amber-ink:#ffd98a;
+    --coral-bg:#3d1a10; --coral-ink:#ffb59f;
+    --chip:#1e2a52; --shadow:0 18px 44px rgba(0,0,0,.45);
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; color:var(--ink);
+  font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+  background:
+    radial-gradient(900px 480px at 110% -10%, var(--bg2), transparent 60%),
+    radial-gradient(700px 420px at -20% 30%, var(--bg2), transparent 55%),
+    var(--bg);
+  padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  line-height:1.55;
+}
+button{font:inherit;cursor:pointer;min-height:44px}
+button:focus-visible, textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto;padding:20px 16px 56px}
+.lead{margin:6px 2px 18px}
+.lead h1{font-size:clamp(26px,5.4vw,40px);line-height:1.18;margin:0 0 8px;letter-spacing:-.02em;font-weight:850}
+.lead h1 .hl{color:var(--blue)}
+.lead p{margin:0;color:var(--muted);font-size:16px;max-width:44em}
+.lead p b{color:var(--ink)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;grid-template-areas:"input" "result" "examples"}
+.area-input{grid-area:input}.area-result{grid-area:result}.area-examples{grid-area:examples}
+.grid>*{min-width:0}
+@media(min-width:920px){.grid{grid-template-columns:minmax(360px,5fr) minmax(0,7fr);grid-template-areas:"input result" "examples result"} .result-card{position:sticky;top:16px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px}
+.card h2{font-size:15px;margin:0 0 12px;letter-spacing:.01em}
+.card h2 .sub{color:var(--muted);font-weight:500;font-size:13px;margin-left:6px}
+.input-row{display:flex;gap:12px;align-items:stretch}
+textarea{
+  flex:1;min-width:0;width:100%;resize:vertical;min-height:104px;
+  font:inherit;font-size:21px;font-weight:650;line-height:1.4;
+  color:var(--ink);background:var(--card2);border:1.5px solid var(--line);
+  border-radius:16px;padding:14px 16px;
+}
+textarea::placeholder{color:var(--muted);font-weight:500;font-size:17px}
+.mic{
+  flex:0 0 76px;border:0;border-radius:16px;background:var(--coral);color:#fff;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  font-size:13px;font-weight:750;padding:10px 4px;
+}
+.mic svg{width:30px;height:30px}
+.mic[aria-pressed="true"]{background:var(--ink);animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(.97)}}
+@media(prefers-reduced-motion:reduce){.mic[aria-pressed="true"]{animation:none}}
+.mic-note{font-size:13px;color:var(--muted);margin:10px 2px 0;min-height:1.4em}
+.mic-note.err{color:var(--coral);font-weight:650}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.btn{
+  border:1.5px solid var(--line);background:var(--card2);color:var(--ink);
+  border-radius:999px;padding:9px 16px;font-weight:700;font-size:14.5px;
+  display:inline-flex;align-items:center;gap:7px;
+}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:var(--blue-ink)}
+.btn:active{transform:translateY(1px)}
+.examples{margin-top:20px}
+.examples h3{font-size:13.5px;color:var(--muted);margin:0 0 9px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.ex-chip{
+  border:1px solid var(--line);background:var(--chip);color:var(--ink);
+  border-radius:999px;padding:8px 14px;font-size:14.5px;font-weight:600;min-height:40px;
+}
+.ex-chip:hover{border-color:var(--blue)}
+.history{margin-top:20px;display:none}
+.history.show{display:block}
+.history h3{font-size:13.5px;color:var(--muted);margin:0 0 9px;font-weight:700}
+.hist-item{
+  display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;
+  background:none;border:0;border-top:1px solid var(--line);padding:11px 2px;color:var(--ink);
+}
+.hist-item .en{font-weight:650}
+.hist-item .ko{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.connected{
+  background:var(--mint-bg);border-radius:16px;padding:18px 18px 14px;margin-bottom:14px;
+}
+.connected .label,.meaning .label{font-size:13px;font-weight:800;color:var(--mint);letter-spacing:.02em;margin-bottom:4px}
+.connected .big{font-size:clamp(30px,7vw,46px);font-weight:850;line-height:1.25;letter-spacing:-.01em;word-break:keep-all}
+.connected .big .chunk{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+.connected .hint{color:var(--muted);font-size:13.5px;margin-top:6px}
+.meaning{background:var(--amber-bg);border-radius:16px;padding:16px 18px;margin-bottom:18px}
+.meaning .label{color:var(--amber-ink)}
+.meaning .big{font-size:clamp(21px,4.6vw,28px);font-weight:800;line-height:1.35;word-break:keep-all}
+.meaning .gloss{color:var(--amber-ink);font-size:14px;margin-top:5px}
+.section-title{font-size:14px;font-weight:800;margin:20px 0 10px}
+.section-title:first-of-type{margin-top:0}
+.section-title .sub{color:var(--muted);font-weight:550;font-size:13px;margin-left:6px}
+.words{display:flex;flex-wrap:wrap;gap:9px}
+.word{
+  text-align:left;border:1.5px solid var(--line);background:var(--card2);color:var(--ink);
+  border-radius:14px;padding:10px 13px 8px;min-width:74px;
+}
+.word:hover{border-color:var(--blue)}
+.word .en{font-size:16px;font-weight:750}
+.word .en .silent{color:var(--coral);text-decoration:line-through;text-decoration-thickness:2px}
+.word .ko{font-size:19px;font-weight:800;color:var(--blue);line-height:1.3}
+.word .meta{font-size:12.5px;color:var(--muted);line-height:1.45}
+.notes{display:grid;gap:8px}
+.note{
+  display:flex;gap:10px;align-items:flex-start;background:var(--card2);
+  border:1px solid var(--line);border-radius:13px;padding:11px 14px;font-size:14.5px;
+}
+.note .tag{
+  flex:0 0 auto;font-size:12px;font-weight:850;border-radius:999px;padding:2px 9px;margin-top:2px;
+  background:var(--blue);color:var(--blue-ink);
+}
+.note.silent .tag{background:var(--coral);color:#fff}
+.note.weak .tag{background:var(--amber-bg);color:var(--amber-ink)}
+.note b{font-weight:800}
+.shadow-box{margin-top:20px;border-top:1px dashed var(--line);padding-top:16px}
+.shadow-result{font-size:15px;margin-top:10px;min-height:1.5em}
+.shadow-result .score{font-weight:850;color:var(--mint);font-size:18px}
+.shadow-result .heard{color:var(--muted)}
+.empty{color:var(--muted);font-size:16px;padding:12px 2px}
+.legend{margin-top:16px;color:var(--muted);font-size:13.5px}
+.legend b{color:var(--ink)}
+.toast{
+  position:fixed;left:50%;bottom:calc(22px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+  transform:translate(-50%,16px);background:var(--ink);color:var(--bg);
+  padding:11px 20px;border-radius:999px;font-weight:700;font-size:14.5px;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:90;max-width:92vw;text-align:center;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.voice-box{margin-top:16px;border-top:1px dashed var(--line);padding-top:14px}
+.voice-box h3{font-size:13.5px;color:var(--muted);margin:0 0 9px;font-weight:700}
+.voice-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:inline-flex;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--muted);border-radius:999px;padding:6px 14px;font-weight:750;font-size:14px;min-height:36px}
+.seg button[aria-pressed="true"]{background:var(--blue);color:var(--blue-ink)}
+.voice-select{
+  flex:1 1 180px;min-width:0;min-height:44px;font:inherit;font-size:14.5px;font-weight:650;
+  color:var(--ink);background:var(--card2);border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;
+}
+.voice-select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.speed-row{display:flex;align-items:center;gap:12px;margin-top:12px}
+.speed-row label{font-size:13.5px;font-weight:700;color:var(--muted);white-space:nowrap}
+.speed-row input[type="range"]{flex:1;min-width:0;accent-color:var(--blue);min-height:44px}
+.speed-val{font-size:13.5px;font-weight:800;white-space:nowrap;min-width:86px;text-align:right}
+.voice-note{font-size:13px;color:var(--muted);margin:8px 2px 0}
+/* 유튜브·자막 */
+.yt-card{margin-top:16px}
+.yt-desc{color:var(--muted);font-size:15px;margin:16px 0 14px;max-width:52em}
+.yt-desc b{color:var(--ink)}
+/* 되는 영상 추천: 영어 자막이 있는 것만 골라, 누르면 바로 불러온다 */
+.rec-box{margin:0 0 18px}
+.rec-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-bottom:10px}
+.rec-head h3{font-size:17px;margin:0;font-weight:850}
+.rec-head p{margin:0;color:var(--muted);font-size:13.5px}
+.rec-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.rec-filter{
+  border:1.5px solid var(--line);background:var(--card2);color:var(--ink);
+  border-radius:999px;padding:7px 15px;font-weight:750;font-size:14px;min-height:40px;
+}
+.rec-filter[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:var(--blue-ink)}
+.rec-grid{display:grid;grid-template-columns:1fr;gap:10px}
+@media(min-width:640px){.rec-grid{grid-template-columns:1fr 1fr}}
+@media(min-width:1020px){.rec-grid{grid-template-columns:1fr 1fr 1fr}}
+.rec-card{
+  display:flex;gap:12px;width:100%;text-align:left;align-items:stretch;
+  background:var(--card2);border:1.5px solid var(--line);border-radius:16px;
+  padding:10px;color:var(--ink);min-height:0;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+.rec-card:hover{border-color:var(--blue)}
+.rec-card:active{transform:translateY(1px)}
+.rec-card.selected{border-color:var(--mint);box-shadow:inset 0 0 0 1.5px var(--mint)}
+.rec-card.hide{display:none}
+.rec-thumb{flex:0 0 118px;width:118px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#000;align-self:center}
+@media(max-width:400px){.rec-thumb{flex-basis:96px;width:96px}}
+.rec-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rec-badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:2px}
+.rec-badge{
+  font-size:11.5px;font-weight:850;border-radius:999px;padding:2px 8px;
+  background:var(--chip);color:var(--muted);border:1px solid var(--line);
+}
+.rec-badge.ok{background:var(--mint-bg);color:var(--mint);border-color:transparent}
+.rec-badge.first{background:var(--amber-bg);color:var(--amber-ink);border-color:transparent}
+.rec-title{font-size:15.5px;font-weight:850;line-height:1.35;word-break:keep-all}
+.rec-en{font-size:12.5px;color:var(--muted);line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}
+.rec-why{font-size:13px;color:var(--muted);line-height:1.45;word-break:keep-all}
+.rec-go{margin-top:auto;padding-top:5px;font-size:13.5px;font-weight:850;color:var(--blue)}
+.rec-card.selected .rec-go{color:var(--mint)}
+.rec-badge.live{background:var(--mint);color:#fff;border-color:transparent}
+.rec-status-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px}
+.rec-status{flex:1 1 260px;margin:0;font-size:14.5px;font-weight:700;color:var(--muted);line-height:1.5;word-break:keep-all}
+.rec-status b{color:var(--ink)}
+.rec-status .ok{color:var(--mint)}
+.rec-status .bad{color:var(--coral-ink)}
+.rec-refresh{flex:0 0 auto}
+.rec-refresh:disabled{opacity:.55;cursor:wait}
+.rec-empty{
+  display:none;border:1.5px solid var(--coral);background:var(--coral-bg);
+  border-radius:16px;padding:16px 18px;margin:0 0 12px;line-height:1.6;word-break:keep-all;
+}
+.rec-empty.show{display:block}
+.rec-empty h4{margin:0 0 6px;font-size:17px;color:var(--coral-ink)}
+.rec-empty p{margin:0;font-size:14.5px}
+.rec-empty p+p{margin-top:6px}
+.rec-empty .reasons{color:var(--muted);font-size:13.5px}
+.rec-filter-empty{display:none;color:var(--muted);font-size:14.5px;margin:2px 2px 0}
+.rec-filter-empty.show{display:block}
+.yt-row{display:flex;gap:8px;flex-wrap:wrap}
+.yt-url{
+  flex:1 1 280px;min-width:0;min-height:50px;font:inherit;font-size:16px;font-weight:600;
+  color:var(--ink);background:var(--card2);border:1.5px solid var(--line);border-radius:14px;padding:11px 14px;
+}
+.yt-url:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.yt-url::placeholder{color:var(--muted);font-weight:500}
+.yt-status{font-size:14px;color:var(--muted);margin:10px 2px 0;min-height:1.4em}
+.yt-status.err{color:var(--coral);font-weight:650}
+.yt-status.ok{color:var(--mint);font-weight:800;font-size:15.5px}
+/* 주소 판정: 붙여넣는 즉시 되는 주소인지 가려준다 */
+.addr-guide{display:grid;grid-template-columns:1fr;gap:10px;margin:0 0 14px}
+@media(min-width:720px){.addr-guide{grid-template-columns:1fr 1fr}}
+.addr-guide .col{border:1px solid var(--line);border-radius:16px;padding:13px 16px 11px;background:var(--card2)}
+.addr-guide h3{font-size:14.5px;margin:0 0 7px}
+.addr-guide .col.yes h3{color:var(--mint)}
+.addr-guide .col.no h3{color:var(--coral-ink)}
+.addr-guide ul{margin:0;padding:0;list-style:none}
+.addr-guide li{font-size:13.5px;color:var(--muted);line-height:1.5;padding:2.5px 0 2.5px 17px;position:relative;word-break:keep-all}
+.addr-guide li b{color:var(--ink)}
+.addr-guide .col.yes li::before{content:"✓";position:absolute;left:0;color:var(--mint);font-weight:850}
+.addr-guide .col.no li::before{content:"✕";position:absolute;left:0;color:var(--coral);font-weight:850}
+.yt-verdict{
+  display:flex;gap:11px;align-items:flex-start;border-radius:16px;
+  padding:13px 16px;margin:12px 0 0;background:var(--chip);
+  border:1.5px solid var(--line);
+}
+.yt-verdict .mark{
+  flex:0 0 30px;width:30px;height:30px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:16px;font-weight:900;background:var(--card);color:var(--muted);
+  border:1.5px solid var(--line);margin-top:1px;
+}
+.yt-verdict .v-title{font-size:16px;font-weight:850;line-height:1.35;word-break:keep-all}
+.yt-verdict .v-detail{font-size:14px;color:var(--muted);line-height:1.55;margin-top:2px;word-break:keep-all}
+.yt-verdict .v-detail b{color:var(--ink)}
+.yt-verdict.ok{background:var(--mint-bg);border-color:var(--mint)}
+.yt-verdict.ok .mark{background:var(--mint);border-color:var(--mint);color:#fff}
+.yt-verdict.warn{background:var(--amber-bg);border-color:var(--amber-ink)}
+.yt-verdict.warn .mark{background:var(--amber-ink);border-color:var(--amber-ink);color:#fff}
+.yt-verdict.no{background:var(--coral-bg);border-color:var(--coral)}
+.yt-verdict.no .mark{background:var(--coral);border-color:var(--coral);color:#fff}
+.yt-verdict.no .v-detail,.yt-verdict.warn .v-detail{color:var(--ink)}
+.yt-progress{height:10px;border-radius:999px;background:var(--chip);border:1px solid var(--line);overflow:hidden;margin:8px 2px 0}
+.yt-progress.hide{display:none}
+.yt-progress-bar{height:100%;width:0;background:var(--blue);border-radius:999px;transition:width .18s ease}
+.yt-progress.indeterminate .yt-progress-bar{width:38%;animation:yt-slide 1.15s ease-in-out infinite}
+@keyframes yt-slide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+@media(prefers-reduced-motion:reduce){
+  .yt-progress.indeterminate .yt-progress-bar{animation:none;width:100%}
+  .yt-progress-bar{transition:none}
+  .prepare-spinner{animation:none}
+}
+.prepare-overlay{
+  position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:8px;text-align:center;
+  background:rgba(5,10,28,.88);color:#fff;padding:20px;
+}
+.prepare-overlay.hide{display:none}
+.prepare-spinner{
+  width:38px;height:38px;border-radius:50%;
+  border:4px solid rgba(255,255,255,.28);border-top-color:#ffe45c;
+  animation:yt-spin .85s linear infinite;
+}
+@keyframes yt-spin{to{transform:rotate(360deg)}}
+.prepare-title{font-size:clamp(19px,4.6vw,26px);font-weight:850;line-height:1.3;word-break:keep-all}
+.prepare-sub{font-size:14.5px;color:#c9d6ff;line-height:1.5;word-break:keep-all;max-width:34em}
+#ytPlayBtn{min-width:118px}
+#ytPlayBtn:disabled{cursor:not-allowed}
+.yt-stage{display:none;margin-top:16px}
+.yt-stage.show{display:block}
+.yt-title{font-size:17px;font-weight:800;margin:0 0 10px;word-break:keep-all}
+.yt-title .author{color:var(--muted);font-weight:600;font-size:14px}
+.yt-stage{--cap-scale:1;--cap-list-scale:1}
+.player-wrap{
+  position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:16px;overflow:hidden;
+  /* 자막 크기를 화면이 아니라 영상 상자의 너비와 높이에 묶는다.
+     상자가 커지면(가로 돌리기·전체화면·큰 화면) 자막도 같이 커지고,
+     가로로 긴 폰처럼 높이가 낮으면 높이에 맞춰 자막이 넘치지 않게 줄어든다.
+     여기에 사용자가 고른 배율(--cap-scale)을 곱한다. */
+  container-type:size;
+}
+.player-wrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+/* 전체화면: 기종을 가리지 않고, 따로 맞출 것 없이 화면 끝까지 꽉 채운다.
+   - 묶음(stage-shell) 크기는 JS가 실제 보이는 화면(visualViewport)을 재서
+     --app-vw/--app-vh 로 넣어준다. 주소창·노치·폴드·태블릿·TV·울트라와이드
+     어느 기종이든 그 기종 화면 그대로다. 못 재는 옛 기종은 dvh/vh로 떨어진다.
+   - 영상 상자가 화면 전체를 차지하고, 재생·자막 선택 창은 영상 아래에
+     자리를 차지하지 않고 영상 위에 잠깐 떴다가 스스로 사라진다.
+     그래서 버튼 때문에 영상이 작아지는 일이 없다.
+   - 영상 자체도 JS가 화면 비율에 맞춰 빈틈없이 채운다(검은 띠 없음). */
+.stage-shell{position:relative}
+.stage-shell.stage-big{
+  position:fixed;left:var(--app-left,0px);top:var(--app-top,0px);
+  width:100vw;width:100dvw;width:var(--app-vw,100dvw);
+  height:100vh;height:100dvh;height:var(--app-vh,100dvh);
+  max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;
+  z-index:80;background:#000;overflow:hidden;overscroll-behavior:contain;
+}
+/* 세로 화면인 기종에서 가로 회전이 막혀 있으면(아이폰·앱 안 화면 등)
+   묶음 자체를 90도 돌려서 가로 화면으로 만든다. 폰을 가로로 들면
+   그대로 꽉 차고, 따로 맞출 설정이 없다. */
+/* 진짜 기기 전체화면이 걸렸을 때는 앱 창 크기를 재 둔 px 값을 쓰면 안 된다.
+   그 값은 전체화면 전(앱 안 창) 크기라 화면 끝까지 못 찬다. 100%로 둔다. */
+.stage-shell:fullscreen,.stage-shell:-webkit-full-screen{
+  position:fixed;left:0;top:0;width:100%;height:100%;
+  max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;
+  background:#000;overflow:hidden;
+}
+.stage-shell:fullscreen .player-wrap,.stage-shell:-webkit-full-screen .player-wrap{
+  position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border-radius:0;
+}
+/* 전체화면이 왜 폰 끝까지 안 차는지, 크게 보기 화면 안에서 바로 알려준다.
+   예전에는 실패를 조용히 삼켜서 아무 일도 안 일어난 것처럼 보였다. */
+.fs-notice{
+  display:none;position:absolute;z-index:10;
+  left:max(12px,env(safe-area-inset-left,0px));
+  top:calc(10px + env(safe-area-inset-top,0px));
+  max-width:min(520px,calc(100% - 130px));
+  background:rgba(0,0,0,.82);color:#fff;border:1.5px solid #ffe45c;
+  border-radius:14px;padding:10px 36px 10px 13px;
+  font-size:14px;line-height:1.5;font-weight:650;word-break:keep-all;
+}
+.fs-notice b{color:#ffe45c}
+.fs-notice.show{display:block}
+.fs-notice-close{
+  position:absolute;top:2px;right:2px;min-height:36px;min-width:36px;
+  border:0;background:none;color:#fff;font-size:16px;font-weight:850;padding:4px;
+}
+.stage-shell.stage-big.stage-rotated{
+  left:var(--app-vw,100dvw);top:0;
+  width:var(--app-vh,100dvh);height:var(--app-vw,100dvw);
+  transform-origin:0 0;transform:rotate(90deg);
+}
+.stage-shell.stage-big .player-wrap{
+  position:absolute;inset:0;width:100%;height:100%;
+  aspect-ratio:auto;border-radius:0;
+}
+/* 조절 창 묶음: 평소(전체화면 아님)에는 영상 아래에 그대로,
+   전체화면에서는 영상 위에 떠 있다가 사라진다. */
+.fs-controls{position:relative;z-index:2}
+.stage-shell.stage-big .fs-controls{
+  position:absolute;left:0;right:0;bottom:0;z-index:8;
+  max-height:64%;overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  padding:26px max(10px,env(safe-area-inset-right,0px))
+          calc(8px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)))
+          max(10px,env(safe-area-inset-left,0px));
+  background:linear-gradient(to top,rgba(0,0,0,.88) 55%,rgba(0,0,0,0));
+  transition:opacity .3s ease,transform .3s cubic-bezier(.32,.72,0,1);
+}
+/* 전체화면에서 숨길 때는 조절 창 전체가 화면 아래로 부드럽게 내려가 완전히
+   사라진다. 영상과 한글 자막이 화면을 꽉 채운다. */
+.stage-shell.stage-big.controls-hidden .fs-controls{
+  opacity:0;transform:translateY(100%);pointer-events:none;
+}
+/* 조절 창 맨 위의 '▼ 숨기기' 버튼. 전체화면일 때만 보인다. */
+.fs-hide-row{display:none;justify-content:center;position:sticky;top:0;z-index:1;margin:0 0 8px}
+.stage-shell.stage-big .fs-hide-row{display:flex}
+.fs-hide-btn{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:44px;padding:8px 20px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.24);background:rgba(15,20,40,.84);color:#fff;
+  font-size:14px;font-weight:800;letter-spacing:.02em;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+.fs-hide-btn:active{opacity:.8}
+@media(prefers-reduced-motion:reduce){
+  .stage-shell.stage-big .fs-controls{transition:none}
+  .stage-shell.stage-big .cap-overlay{transition:none}
+}
+.stage-shell.stage-big .player-bar{margin:0}
+.stage-shell.stage-big .pbtn{min-height:50px;background:rgba(26,36,71,.92);border-color:#2a3866;color:#eef2ff}
+.stage-shell.stage-big .pbtn.play{background:#2451e6;border-color:#2451e6;color:#fff}
+.stage-shell.stage-big .yt-options{
+  margin:8px 0 0;border:0;border-radius:0;background:transparent;padding:0;
+}
+.stage-shell.stage-big .yt-options-label{color:#c9d6ff}
+.stage-shell.stage-big .yt-options .btn{background:rgba(26,36,71,.92);border-color:#2a3866;color:#eef2ff}
+.stage-shell.stage-big .yt-options .toggle-btn[aria-pressed="true"]{background:#2451e6;border-color:#2451e6;color:#fff}
+.stage-shell.stage-big .yt-options .seg{background:rgba(26,36,71,.92);border-color:#2a3866}
+.stage-shell.stage-big .yt-options .seg button{color:#c9d6ff}
+.stage-shell.stage-big .yt-options .seg button[aria-pressed="true"]{background:#2451e6;color:#fff}
+/* 조절 창이 사라진 뒤에도 다시 부를 수 있는 손잡이. */
+/* 화면 아래 가운데에 떠 있는 작고 반투명한 손잡이. 누르면 조절 창이
+   다시 위로 올라온다. 터치 영역은 44px 이상. */
+.fs-controls-handle{
+  display:none;position:absolute;z-index:9;
+  left:50%;transform:translateX(-50%);
+  bottom:calc(12px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+  align-items:center;justify-content:center;
+  min-height:46px;min-width:52px;padding:10px 18px;border-radius:999px;border:0;
+  background:rgba(0,0,0,.62);color:#fff;font-size:16px;font-weight:800;line-height:1;
+  opacity:.88;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
+  box-shadow:0 2px 12px rgba(0,0,0,.4);
+  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
+}
+.fs-controls-handle:active{opacity:1}
+.stage-shell.stage-big.controls-hidden .fs-controls-handle{display:inline-flex}
+.cap-overlay{
+  position:absolute;left:50%;transform:translateX(-50%);
+  /* 선택 버튼이 영상 밖으로 나갔으니 자막은 영상 아래쪽에 붙인다.
+     유튜브 자체 재생바(약 48px)만 피한다. */
+  bottom:64px;
+  bottom:clamp(54px,7cqw,84px);z-index:3;
+  width:max-content;max-width:96%;text-align:center;pointer-events:none;
+  background:rgba(0,0,0,.78);border-radius:12px;
+  padding:10px 18px 11px;
+  padding:clamp(6px,1.2cqw,16px) clamp(12px,2.2cqw,30px) clamp(7px,1.4cqw,18px);
+}
+.cap-overlay .ko{
+  color:#ffe45c;font-weight:850;line-height:1.3;word-break:keep-all;
+  font-size:calc(clamp(19px,5.4vw,72px) * var(--cap-scale,1));
+  font-size:calc(clamp(19px,5.4cqw,72px) * var(--cap-scale,1));
+  font-size:calc(clamp(18px,min(5.4cqw,16cqh),72px) * var(--cap-scale,1));
+}
+/* 영어는 큰 한글 바로 밑에 작게 */
+.cap-overlay .en{
+  color:#fff;font-weight:600;line-height:1.35;margin-top:2px;opacity:.94;
+  font-size:calc(clamp(12px,2.2vw,28px) * var(--cap-scale,1));
+  font-size:calc(clamp(12px,2.2cqw,28px) * var(--cap-scale,1));
+  font-size:calc(clamp(11px,min(2.2cqw,6.5cqh),28px) * var(--cap-scale,1));
+}
+/* 힘을 빼서 말하는 말(중간 전치사·약한 조동사 등)은 작게 줄여 보여준다 */
+.weak-chunk{font-size:.6em;font-weight:700;opacity:.82;vertical-align:.12em;letter-spacing:-.02em}
+/* 자막 중간 의미 단위가 끊기는 곳의 슬래시: 여기서 끊어 읽는다 */
+.cap-slash{opacity:.5;font-weight:700;margin:0 .08em}
+.cap-overlay.hide,.cap-overlay .en.hide{display:none}
+/* 재생·멈춤·전체화면 버튼과 자막 선택 창은 전부 영상 밖에 둔다.
+   영상 안에는 큰 한글 자막과 그 밑 작은 영어만 남는다. */
+.player-bar{
+  display:flex;gap:8px;align-items:stretch;margin-top:10px;
+  position:relative;z-index:2;pointer-events:auto;
+}
+.pbtn{
+  flex:1;min-height:58px;border:1.5px solid var(--line);border-radius:14px;
+  background:var(--card2);color:var(--ink);
+  font-size:17px;font-weight:850;letter-spacing:.01em;padding:8px 6px;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+.pbtn:active{transform:translateY(1px)}
+.pbtn.play{background:var(--blue);border-color:var(--blue);color:var(--blue-ink)}
+.pbtn.full{flex:1.35}
+.pbtn:disabled{opacity:.45;cursor:not-allowed}
+/* 전체화면에서도 영상 밖 버튼이 영상 아래에 같이 보인다.
+   나가기는 영상 위에도 작게 하나 더 남긴다. */
+.fs-exit{
+  display:none;position:absolute;z-index:7;
+  top:calc(10px + env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));
+  min-height:40px;padding:7px 14px;border-radius:999px;border:0;
+  background:rgba(0,0,0,.55);color:#fff;font-size:14.5px;font-weight:800;
+  opacity:.75;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+.fs-exit:active{opacity:1}
+.stage-shell.stage-big .fs-exit,
+.stage-shell:fullscreen .fs-exit,
+.stage-shell:-webkit-full-screen .fs-exit{display:block}
+.stage-shell.stage-big .cap-overlay{
+  bottom:calc(var(--fs-controls-h,120px) + 8px);
+  transition:bottom .25s ease;
+}
+/* 전체화면에서 조절 창이 열려 있을 때만 영상 위를 덮는 투명 판.
+   영상 쪽을 누르면 조절 창을 도로 내린다. 창이 숨겨져 있을 때는 없어서
+   유튜브 재생바·화면을 평소처럼 누를 수 있다. */
+.fs-tap-catcher{display:none;position:absolute;inset:0;z-index:1;background:transparent}
+.stage-shell.stage-big:not(.controls-hidden) .fs-tap-catcher{display:block}
+.stage-shell.stage-big.controls-hidden .cap-overlay{
+  bottom:calc(68px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+}
+.stage-shell.stage-big .cap-overlay .ko,.stage-shell:fullscreen .cap-overlay .ko{
+  font-size:calc(clamp(27px,7.6vw,88px) * var(--cap-scale,1));
+  font-size:calc(clamp(27px,7.6cqw,88px) * var(--cap-scale,1));
+  font-size:calc(clamp(24px,min(7.6cqw,20cqh),88px) * var(--cap-scale,1));
+}
+.stage-shell.stage-big .cap-overlay.long .ko,.stage-shell:fullscreen .cap-overlay.long .ko{
+  font-size:calc(clamp(21px,5.6vw,64px) * var(--cap-scale,1));
+  font-size:calc(clamp(21px,5.6cqw,64px) * var(--cap-scale,1));
+  font-size:calc(clamp(19px,min(5.6cqw,15cqh),64px) * var(--cap-scale,1));
+}
+.stage-shell.stage-big .cap-overlay .en,.stage-shell:fullscreen .cap-overlay .en{
+  font-size:calc(clamp(13px,2.9vw,34px) * var(--cap-scale,1));
+  font-size:calc(clamp(13px,2.9cqw,34px) * var(--cap-scale,1));
+  font-size:calc(clamp(12px,min(2.9cqw,8cqh),34px) * var(--cap-scale,1));
+}
+/* 자막 크기 조절: 기종 프리셋 + A-/A+ + 슬라이더. 영상 밖에 두고,
+   전체화면에서도 영상 아래에 그대로 보여서 보면서 조절할 수 있다. */
+.cap-size-bar{
+  display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;
+  border:1px solid var(--line);border-radius:16px;background:var(--card2);padding:10px 12px;
+  position:relative;z-index:2;pointer-events:auto;
+}
+.cap-size-label{font-size:14px;font-weight:850;white-space:nowrap}
+.cap-size-preset{
+  flex:1 1 168px;min-width:0;min-height:46px;font:inherit;font-size:14.5px;font-weight:700;
+  color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;
+}
+.cap-size-preset:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.cap-size-step{
+  flex:0 0 auto;min-width:52px;min-height:46px;border:1.5px solid var(--line);border-radius:12px;
+  background:var(--card);color:var(--ink);font-weight:850;padding:6px 10px;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+.cap-size-step:active{transform:translateY(1px)}
+.cap-size-step .small-a{font-size:13px}
+.cap-size-step .big-a{font-size:19px}
+.cap-size-range{flex:2 1 150px;min-width:120px;accent-color:var(--blue);min-height:46px}
+.cap-size-val{font-size:14px;font-weight:850;white-space:nowrap;min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
+.cap-size-hint{flex:0 0 100%;font-size:13px;color:var(--muted);line-height:1.45}
+.stage-shell.stage-big .cap-size-bar{
+  margin:8px 0 0;border:0;border-radius:0;background:transparent;
+  padding:0;color:#eef2ff;
+}
+.stage-shell.stage-big .cap-size-preset,
+.stage-shell.stage-big .cap-size-step{
+  background:rgba(26,36,71,.92);border-color:#2a3866;color:#eef2ff;
+}
+.stage-shell.stage-big .cap-size-hint{display:none}
+.yt-options{
+  display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;
+  border:1px solid var(--line);border-radius:16px;background:var(--card2);padding:12px;
+  position:relative;z-index:2;pointer-events:auto;
+}
+.yt-options .btn,.yt-options .seg button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.yt-options-label{flex:0 0 100%;font-size:13.5px;font-weight:800;color:var(--muted)}
+.toggle-btn[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:var(--blue-ink)}
+.cap-list{
+  margin-top:12px;max-height:520px;overflow-y:auto;border:1px solid var(--line);
+  border-radius:16px;background:var(--card2);padding:6px;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+}
+.cap-download-bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.cap-download-bar .btn{flex:1 1 auto;justify-content:center;min-height:42px;font-size:14px;white-space:nowrap}
+.cap-line{
+  display:flex;gap:12px;width:100%;text-align:left;align-items:flex-start;
+  background:none;border:0;border-radius:12px;padding:11px 12px;color:var(--ink);
+  content-visibility:auto;contain-intrinsic-size:auto 76px;
+}
+.btn:disabled{opacity:.55;cursor:wait}
+.cap-overlay.long .ko{
+  font-size:calc(clamp(16px,4.1vw,52px) * var(--cap-scale,1));
+  font-size:calc(clamp(16px,4.1cqw,52px) * var(--cap-scale,1));
+  font-size:calc(clamp(15px,min(4.1cqw,12.5cqh),52px) * var(--cap-scale,1));
+}
+.cap-overlay.long .en{
+  font-size:calc(clamp(11px,2.2vw,27px) * var(--cap-scale,1));
+  font-size:calc(clamp(11px,2.2cqw,27px) * var(--cap-scale,1));
+  font-size:calc(clamp(10px,min(2.2cqw,6cqh),27px) * var(--cap-scale,1));
+}
+.cap-main{
+  display:flex;gap:12px;flex:1;min-width:0;text-align:left;align-items:flex-start;
+  background:none;border:0;padding:0;color:var(--ink);min-height:0;
+}
+.cap-line:hover{background:var(--chip)}
+.cap-line.active{background:var(--mint-bg);box-shadow:inset 0 0 0 1.5px var(--mint)}
+.cap-time{flex:0 0 46px;color:var(--muted);font-size:13px;font-weight:750;padding-top:5px;font-variant-numeric:tabular-nums}
+.cap-line.active .cap-time{color:var(--mint)}
+.cap-body{flex:1;min-width:0}
+/* 현재 줄 글자를 키우면 줄이 바뀔 때마다 목록 전체 높이가 다시 계산돼
+   영상이 버벅인다. 강조는 배경색으로만 하고 크기는 고정한다.
+   목록 자막도 화면이 커지면 같이 커진다. */
+.cap-ko{display:block;font-size:calc(clamp(20px,2.4vw,27px) * var(--cap-list-scale,1));font-weight:850;line-height:1.35;word-break:keep-all}
+.cap-en{display:block;color:var(--muted);font-size:calc(15px * var(--cap-list-scale,1));line-height:1.4;margin-top:1px}
+.cap-mean{display:block;color:var(--amber-ink);font-size:calc(14.5px * var(--cap-list-scale,1));line-height:1.45;margin-top:2px}
+.cap-list.hide-en .cap-en{display:none}
+.cap-list.hide-mean .cap-mean{display:none}
+.cap-practice{
+  flex:0 0 auto;border:1.5px solid var(--line);background:var(--card);color:var(--ink);
+  border-radius:999px;padding:6px 12px;font-size:13px;font-weight:750;min-height:38px;margin-top:2px;
+}
+.cap-practice:hover{border-color:var(--blue)}
+.paste-box{margin-top:22px;border-top:1px dashed var(--line);padding-top:16px}
+.paste-box h3{font-size:15px;margin:0 0 6px}
+.paste-box p{color:var(--muted);font-size:14px;margin:0 0 10px;max-width:52em}
+.paste-box textarea{min-height:92px;font-size:15px;font-weight:500;width:100%}
+.file-label{display:inline-flex;align-items:center;gap:7px}
+.yt-note{color:var(--muted);font-size:13px;margin:10px 2px 0}
+.jump-yt{display:inline-block;margin-top:12px;font-weight:800;color:var(--blue);text-decoration:none}
+.jump-yt:hover{text-decoration:underline}
+/* ===== 제휴 배너 슬롯: PARTNER_LINKS에 https 주소를 넣으면 그 카드만 켜져요 ===== */
+.partner-slot{margin-top:20px}
+.partner-slot[hidden],.partner-slot [hidden]{display:none !important}
+.partner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.partner-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:18px 18px 16px;border:1.5px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);text-decoration:none;box-shadow:var(--shadow);transition:border-color .15s ease,transform .15s ease}
+.partner-card:hover{border-color:var(--blue);transform:translateY(-1px)}
+.partner-card:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.partner-tag{align-self:flex-start;font-size:12px;font-weight:800;letter-spacing:.02em;color:var(--blue);background:var(--chip);border-radius:999px;padding:3px 10px;margin-bottom:4px}
+.partner-title{font-size:17px;font-weight:800;line-height:1.35;letter-spacing:-.01em;word-break:keep-all}
+.partner-title .arrow{color:var(--blue);margin-left:2px}
+.partner-sub{font-size:13.5px;color:var(--muted);line-height:1.5;word-break:keep-all}
+.partner-disclosure{margin:10px 4px 0;font-size:12px;color:var(--muted);line-height:1.5}
+@media(max-width:480px){
+  .card{padding:16px}
+  .pbtn{font-size:15.5px}
+  .pbtn.full{flex:1.55}
+  .mic{flex-basis:64px}
+  textarea{font-size:19px}
+  .word{min-width:66px}
+  .cap-ko{font-size:calc(20px * var(--cap-list-scale,1))}
+  .cap-size-range{flex-basis:110px}
+  .cap-size-val{min-width:46px}
+  .cap-time{flex-basis:40px}
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="lead">
+    <h1>일본어를 <span class="hl">원어민 소리 그대로</span><br>한글로 읽어드려요</h1>
+    <p>일본어 유튜브 영상 주소를 넣으면 <b>일본어 자막(자동 생성 포함)을 말하는 소리 그대로의 한글 발음 자막</b>으로 바꿔 드려요.
+    장음(ー·모음 연장), 촉음(っ), ん 변이음, 무성화(です·ます 끝)까지 반영합니다. 예: ありがとうございます → <b>아리가토오 고자이마스</b></p>
+  </div>
+
+  <section class="card yt-card" id="ytSection" aria-label="유튜브 한글 발음 자막">
+    <h2>유튜브 영상으로 보기 <span class="sub">뜻 자막이 아니라, 들리는 소리 그대로 한글 발음 자막이에요</span></h2>
+    <form class="yt-row" id="ytForm">
+      <input class="yt-url" id="ytUrl" type="text" inputmode="url" autocomplete="off"
+        placeholder="주소 붙여넣기 (예: https://youtu.be/…)" aria-label="영상 주소" />
+      <button class="btn primary" id="ytLoadBtn" type="submit">한글 발음 자막으로 불러오기</button>
+      <button class="btn" id="ytExampleBtn" type="button">예시 영상으로 해보기</button>
+    </form>
+    <div class="yt-verdict" id="ytVerdict" role="status" aria-live="polite">
+      <span class="mark" id="ytVerdictMark" aria-hidden="true">?</span>
+      <span>
+        <span class="v-title" id="ytVerdictTitle">주소를 붙여넣으면 되는 주소인지 바로 가려드려요</span>
+        <span class="v-detail" id="ytVerdictDetail" style="display:block">붙여넣는 즉시 ① 주소가 되는 형태인지 먼저 알려드리고, ② 일본어 자막이 있는지는 불러올 때 확인해요.</span>
+      </span>
+    </div>
+    <p class="yt-status" id="ytStatus" role="status">일본어 자막(자동 생성 자막 포함)이 있는 영상이면 돼요. 주소를 넣으면 자막을 다 만들 때까지 기다려 주세요. 준비가 끝나면 재생 버튼이 켜져요.</p>
+    <div class="yt-progress hide" id="ytProgressWrap" role="progressbar" aria-label="자막 준비 진행 상태" aria-valuemin="0" aria-valuemax="100">
+      <div class="yt-progress-bar" id="ytProgressBar"></div>
+    </div>
+
+    <div class="yt-stage" id="ytStage">
+      <p class="yt-title" id="ytTitle"></p>
+      <!-- 영상과 영상 밖 버튼을 한 묶음으로 전체화면으로 띄운다.
+           영상만 키우면 밖 버튼이 전체화면에서 빠져 눌리지 않는다. -->
+      <div class="stage-shell" id="stageShell">
+      <div class="player-wrap" id="playerWrap">
+        <div id="ytPlayer"></div>
+        <div class="cap-overlay hide" id="capOverlay" aria-hidden="true">
+          <div class="ko" id="overlayKo"></div>
+          <div class="en" id="overlayEn"></div>
+        </div>
+        <div class="prepare-overlay hide" id="prepareOverlay">
+          <div class="prepare-spinner" id="prepareSpinner" aria-hidden="true"></div>
+          <div class="prepare-title" id="prepareTitle">자막을 준비하고 있어요</div>
+          <div class="prepare-sub" id="prepareSub">시간이 걸리니 이 화면을 켜 두고 기다려 주세요.</div>
+        </div>
+        <button type="button" class="fs-exit" id="fsExitBtn" aria-label="전체화면 나가기">✕ 나가기</button>
+        <div class="fs-tap-catcher" id="fsTapCatcher" aria-hidden="true"></div>
+      </div>
+      <!-- 재생 버튼과 선택 창: 평소에는 영상 아래, 전체화면에서는 영상 위에
+           잠깐 떴다가 사라져서 영상이 화면을 끝까지 채운다 -->
+      <div class="fs-controls" id="fsControls">
+      <div class="fs-hide-row">
+        <button type="button" class="fs-hide-btn" id="fsHideBtn" aria-label="조절 창 내리기">▼ 숨기기</button>
+      </div>
+      <div class="player-bar" aria-label="영상 재생 조절">
+        <button type="button" class="pbtn play" id="ytPlayBtn" disabled>준비 중…</button>
+        <button type="button" class="pbtn" id="ytStopBtn" disabled>❚❚ 멈춤</button>
+        <button type="button" class="pbtn full" id="ytFullBtn">⛶ 전체화면</button>
+      </div>
+      <div class="cap-size-bar" aria-label="자막 크기 조절">
+        <span class="cap-size-label" id="capSizeLabel">자막 크기</span>
+        <select class="cap-size-preset" id="capSizePreset" aria-labelledby="capSizeLabel">
+          <option value="auto" selected>자동 맞춤</option>
+          <option value="small-phone">작은 폰</option>
+          <option value="phone">큰 폰</option>
+          <option value="tablet">폴드·태블릿</option>
+          <option value="tv">TV·모니터</option>
+          <option value="max">아주 크게</option>
+          <option value="custom">직접 조절</option>
+        </select>
+        <button type="button" class="cap-size-step" id="capSizeDown" aria-label="자막 작게"><span class="small-a">A</span>−</button>
+        <input type="range" class="cap-size-range" id="capSizeRange" min="50" max="200" step="5" value="100" aria-label="자막 크기 직접 조절" />
+        <button type="button" class="cap-size-step" id="capSizeUp" aria-label="자막 크게"><span class="big-a">A</span>+</button>
+        <span class="cap-size-val" id="capSizeVal">100%</span>
+        <span class="cap-size-hint" id="capSizeHint">자동 맞춤은 영상 너비와 높이에 맞춰 자막이 커지고 작아져요. 기종을 고르거나 A−/A+·슬라이더로 바로 바꿀 수 있어요. 전체화면에서는 조절 창이 영상 위에 잠깐 떴다가 사라져요.</span>
+      </div>
+      <div class="yt-options" aria-label="자막 선택">
+        <span class="yt-options-label">자막 선택</span>
+        <button type="button" class="btn toggle-btn" id="tgOverlay" aria-pressed="true">한글 자막 크게</button>
+        <button type="button" class="btn toggle-btn" id="tgEnglish" aria-pressed="true">일본어 작게 · 한글 밑</button>
+        <button type="button" class="btn toggle-btn" id="tgMeaning" aria-pressed="false">뜻 보기</button>
+        <button type="button" class="btn toggle-btn" id="tgRepeat" aria-pressed="false">↺ 지금 줄 반복</button>
+        <button type="button" class="btn toggle-btn" id="tgScroll" aria-pressed="true">자동 스크롤</button>
+        <button type="button" class="btn toggle-btn" id="tgRotate" aria-pressed="true">↻ 세로면 가로로 돌리기</button>
+        <div class="seg" role="group" aria-label="영상 속도">
+          <button type="button" data-rate="0.5" aria-pressed="false">0.5배</button>
+          <button type="button" data-rate="0.75" aria-pressed="false">0.75배</button>
+          <button type="button" data-rate="1" aria-pressed="true">1배</button>
+          <button type="button" data-rate="1.25" aria-pressed="false">1.25배</button>
+        </div>
+      </div>
+      </div><!-- /fs-controls -->
+      <div class="fs-notice" id="fsNotice" role="status">
+        <span id="fsNoticeText"></span>
+        <button type="button" class="fs-notice-close" id="fsNoticeClose" aria-label="안내 닫기">✕</button>
+      </div>
+      <button type="button" class="fs-controls-handle" id="fsControlsBtn" aria-label="재생·자막 조작 창 열기">▲</button>
+      </div><!-- /stage-shell: 영상 + 조절 창 묶음 -->
+      <div class="cap-download-bar" id="capDownloadBar" aria-label="스크립트 파일 저장">
+        <button type="button" class="btn" id="dlTxtBtn" disabled>⬇ 스크립트 저장 (.txt)</button>
+        <button type="button" class="btn" id="dlSrtBtn" disabled>⬇ 자막 저장 (.srt)</button>
+      </div>
+      <div class="cap-list hide-mean" id="capList" aria-label="한글 발음 자막 목록"></div>
+      <p class="yt-note">영상 안에는 <b>큰 한글 자막</b>과 그 <b>밑에 작은 일본어</b>가 나와요. 일본어는 ‘일본어 작게 · 한글 밑’ 버튼으로 켜고 끌 수 있어요.
+      <b>자막 크기</b>는 조절 창에서 기종(작은 폰·큰 폰·폴드/태블릿·TV 등)을 고르거나 A−/A+와 슬라이더로 50~200%까지 바꿀 수 있어요.
+      자동 맞춤이면 영상 너비와 높이에 맞춰 커지고 작아져서, 목록 자막도 같이 커져요.
+      자막은 <b>말하는 소리 그대로</b>에 가깝게 바꿨어요. 장음(ありがとう→아리가토오)은 길게, 촉음(がっこう→갓코오)은 받침 ㅅ으로 짧게 끊고,
+      ん은 뒤 소리에 따라 ㄴ·ㅁ·ㅇ으로 울려요(しんぶん→심붕, りんご→링고). です·ます 끝의 'す'는 거의 들리지 않게 작게 보여줘요.
+      자막 중간 <b>/</b>는 의미 단위가 끊기는 곳이에요. 거기서 끊어 읽으면 돼요.</p>
+    </div>
+
+    <p class="yt-desc">주소를 붙여넣으면 <b>되는 주소인지 안 되는 주소인지 바로 가려서</b> 알려드려요.
+    되는 유튜브 주소면 <b>일본어 자막을 먼저 가져와서 한글 발음 자막으로 다 바꾼 뒤</b>에 재생할 수 있어요.
+    자막은 <b>여러 길로 동시에 가져와서, 가장 먼저 오는 걸</b> 써요. 한 길이 막혀도 다른 길로 오면 돼요.
+    자막을 바꾸는 데 시간이 걸릴 수 있으니, 준비가 끝날 때까지 이 화면을 켜 두고 기다려 주세요.
+    준비가 끝나면 <b>“준비 완료”</b>라고 알려드리고 재생 버튼이 켜져요. 그때부터 영상 위에
+    <b>아리가토오 고자이마스</b>처럼 들리는 소리 그대로 자막이 나와요.</p>
+    <div class="rec-box" aria-label="되는 영상 추천">
+      <div class="rec-head">
+        <h3>되는 영상 추천</h3>
+        <p>후보 영상 20개를 두고, <b>열 때마다 자막이 실제로 오는지 먼저 확인</b>해서 되는 것만 보여드려요. 안 되는 영상은 빼고 다른 후보로 바꿔요.</p>
+      </div>
+      <div class="rec-status-row">
+        <p class="rec-status" id="recStatus" role="status">되는 영상 찾는 중…</p>
+        <button type="button" class="btn rec-refresh" id="recRefreshBtn">↻ 되는 영상 다시 찾기</button>
+      </div>
+      <div class="rec-empty" id="recEmpty" role="alert">
+        <h4>지금은 되는 영상이 하나도 없어요</h4>
+        <p>후보 영상을 전부 확인했는데 자막이 하나도 오지 않았어요. 되는 것처럼 꾸미지 않고 솔직히 알려드려요.</p>
+        <p class="reasons" id="recEmptyReasons"></p>
+        <p>잠시 뒤 <b>↻ 되는 영상 다시 찾기</b>를 눌러 보세요. 그래도 안 되면, 유튜브에서 ‘스크립트 표시’로 일본어 자막을 복사해 아래 칸에 붙여넣으면 바로 변환해 드려요.</p>
+      </div>
+      <div class="rec-filters" role="group" aria-label="추천 영상 종류 고르기">
+        <button type="button" class="rec-filter" data-rec-filter="all" aria-pressed="true">전체</button>
+        <button type="button" class="rec-filter" data-rec-filter="first" aria-pressed="false">처음이면 이거</button>
+        <button type="button" class="rec-filter" data-rec-filter="easy" aria-pressed="false">짧은 강연</button>
+        <button type="button" class="rec-filter" data-rec-filter="short" aria-pressed="false">노래</button>
+        <button type="button" class="rec-filter" data-rec-filter="talk" aria-pressed="false">강연</button>
+      </div>
+      <div class="rec-grid" id="recGrid"></div>
+      <p class="rec-filter-empty" id="recFilterEmpty">이 종류에서는 지금 되는 영상이 아직 없어요. ‘전체’를 눌러 보거나 다시 찾기를 눌러 보세요.</p>
+    </div>
+    <div class="addr-guide" aria-label="되는 주소와 안 되는 주소">
+      <div class="col yes">
+        <h3>✓ 되는 주소</h3>
+        <ul>
+          <li><b>유튜브 일반 영상</b> — youtube.com/watch?… · youtu.be/…</li>
+          <li><b>유튜브 쇼츠</b> — 단, 일본어 자막이 있는 쇼츠만 돼요</li>
+          <li><b>제목과 링크를 함께 복붙</b>해도 링크만 골라내요</li>
+          <li>재생목록 주소라도 <b>영상 하나가 들어 있으면</b> 그 영상은 돼요</li>
+        </ul>
+      </div>
+      <div class="col no">
+        <h3>✕ 안 되는 주소</h3>
+        <ul>
+          <li><b>넷플릭스 등 OTT</b> 링크 — 아래 칸에 자막을 붙여넣어야 해요</li>
+          <li>유튜브 <b>채널·검색·재생목록만</b> 있는 주소 (특정 영상이 아니에요)</li>
+          <li><b>라이브 방송 중</b>인 주소 — 끝나고 자막이 생기면 돼요</li>
+          <li>인스타·틱톡 등 <b>다른 사이트</b>, 일본어 자막 없는 영상</li>
+        </ul>
+      </div>
+    </div>
+    <div class="paste-box">
+      <h3>OTT 영상이나 자막 파일은 이렇게 해요</h3>
+      <p>넷플릭스·디즈니+·티빙 같은 OTT는 저작권 보호 때문에 링크만으로 자막을 꺼내 올 수 없어요.
+      대신 <b>일본어 자막 문장을 복사해서 붙여넣거나, 자막 파일(.srt · .vtt)을 올리면</b> 똑같이 한글 발음 자막으로 바꿔 드려요.
+      시간 정보가 있는 자막 파일이면, 위에 유튜브 영상을 띄워 둔 경우 그 시간에 맞춰 강조도 돼요.</p>
+      <textarea id="pasteText" rows="4" lang="ja" placeholder="일본어 자막을 여기에 붙여넣어 보세요. 한 줄에 한 문장씩이면 돼요."></textarea>
+      <div class="actions">
+        <button class="btn primary" id="pasteBtn" type="button">붙여넣은 자막 변환하기</button>
+        <label class="btn file-label" for="subFile">자막 파일 올리기 (.srt · .vtt)</label>
+        <input id="subFile" type="file" accept=".srt,.vtt,.txt,text/plain" hidden />
+      </div>
+    </div>
+  </section>
+
+  <!-- 제휴 배너 슬롯: PARTNER_LINKS.speakable 에 승인 https 주소를 넣으면 그 카드만 켜집니다. -->
+  <aside class="partner-slot" id="partnerSlot" aria-label="일본어 학습 제휴 추천" hidden>
+    <div class="partner-grid">
+      <a class="partner-card" id="partnerCambly" rel="sponsored noopener noreferrer" target="_blank" hidden>
+        <span class="partner-tag">원어민 1:1 회화</span>
+        <strong class="partner-title">원어민 1:1 회화로 발음 직접 확인하기<span class="arrow" aria-hidden="true"> →</span></strong>
+        <span class="partner-sub">유튜브로 익힌 표현을 실제 대화로 써 보세요</span>
+      </a>
+      <a class="partner-card" id="partnerSpeakable" rel="sponsored noopener noreferrer" target="_blank" hidden>
+        <span class="partner-tag">상황별 일본어 표현</span>
+        <strong class="partner-title">상황별 일본어 표현 코스 살펴보기<span class="arrow" aria-hidden="true"> →</span></strong>
+        <span class="partner-sub">여행·애니·일상 일본어 10분 루틴</span>
+      </a>
+    </div>
+    <p class="partner-disclosure">이 게시물은 스피커블 파트너스 활동의 일환으로, 이에 따른 수수료를 제공받습니다.</p>
+  </aside>
+
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script>
+"use strict";
+/* ============ 제휴 배너 설정 ============
+   스피커블 제휴 승인 주소가 들어 있는 칸만 카드가 켜집니다. */
+var PARTNER_LINKS = { cambly: '', speakable: 'https://speakable.co.kr/gb/fromkei8282' };
+
+/* ============ 일본어 → 한글 발음 엔진 (오프라인 내장) ============ */
+/* ============================================================
+   JA ENGINE — 일본어 → 한글 발음 (기본 엔진 · 오프라인)
+   · 히라가나·가타카나 전 문자 규칙표
+   · 장음(ー·모음 연장) / 촉음(っ) / ん 변이음 / 무성화(です·ます 끝)
+   · 상용 한자·단어 사전(약 590개) + 대표 문장 사전
+   ============================================================ */
+function jaEsc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+  });
+}
+function jaIsSyl(ch){ if(!ch) return false; var c = ch.charCodeAt(0); return c >= 0xAC00 && c <= 0xD7A3; }
+function jaDecomp(ch){ var c = ch.charCodeAt(0) - 0xAC00; return { cho: Math.floor(c/588), jung: Math.floor((c%588)/28), jong: c%28 }; }
+function jaComp(cho, jung, jong){ return String.fromCharCode(0xAC00 + cho*588 + jung*28 + (jong||0)); }
+
+/* ---------- 가나 → 한글 표 ---------- */
+var JA_KANA_KO = {
+  'あ':'아','い':'이','う':'우','え':'에','お':'오',
+  'か':'카','き':'키','く':'쿠','け':'케','こ':'코',
+  'が':'가','ぎ':'기','ぐ':'구','げ':'게','ご':'고',
+  'さ':'사','し':'시','す':'스','せ':'세','そ':'소',
+  'ざ':'자','じ':'지','ず':'즈','ぜ':'제','ぞ':'조',
+  'た':'타','ち':'치','つ':'츠','て':'테','と':'토',
+  'だ':'다','ぢ':'지','づ':'즈','で':'데','ど':'도',
+  'な':'나','に':'니','ぬ':'누','ね':'네','の':'노',
+  'は':'하','ひ':'히','ふ':'후','へ':'헤','ほ':'호',
+  'ば':'바','び':'비','ぶ':'부','べ':'베','ぼ':'보',
+  'ぱ':'파','ぴ':'피','ぷ':'푸','ぺ':'페','ぽ':'포',
+  'ま':'마','み':'미','む':'무','め':'메','も':'모',
+  'や':'야','ゆ':'유','よ':'요',
+  'ら':'라','り':'리','る':'루','れ':'레','ろ':'로',
+  'わ':'와','ゐ':'이','ゑ':'에','を':'오','ゔ':'부',
+  'ぁ':'아','ぃ':'이','ぅ':'우','ぇ':'에','ぉ':'오',
+  'ゃ':'야','ゅ':'유','ょ':'요',
+  /* 요음 */
+  'きゃ':'캬','きゅ':'큐','きょ':'쿄',
+  'ぎゃ':'갸','ぎゅ':'규','ぎょ':'교',
+  'しゃ':'샤','しゅ':'슈','しょ':'쇼',
+  'じゃ':'자','じゅ':'주','じょ':'조',
+  'ちゃ':'차','ちゅ':'추','ちょ':'쵸',
+  'ぢゃ':'자','ぢゅ':'주','ぢょ':'조',
+  'にゃ':'냐','にゅ':'뉴','にょ':'뇨',
+  'ひゃ':'햐','ひゅ':'휴','ひょ':'효',
+  'びゃ':'뱌','びゅ':'뷰','びょ':'뵤',
+  'ぴゃ':'퍄','ぴゅ':'퓨','ぴょ':'표',
+  'みゃ':'먀','みゅ':'뮤','みょ':'묘',
+  'りゃ':'랴','りゅ':'류','りょ':'료',
+  /* 외래어 확장 */
+  'ふぁ':'파','ふぃ':'피','ふぇ':'페','ふぉ':'포',
+  'てぃ':'티','でぃ':'디','とぅ':'투','どぅ':'두',
+  'うぃ':'위','うぇ':'웨','うぉ':'워',
+  'しぇ':'셰','じぇ':'제','ちぇ':'체',
+  'つぁ':'차','つぃ':'치','つぇ':'체','つぉ':'초',
+  'ゔぁ':'바','ゔぃ':'비','ゔぇ':'베','ゔぉ':'보',
+  'くぁ':'콰','ぐぁ':'과'
+};
+/* 모음(jung)별로 '길게 늘일 때 덧붙이는 글자' */
+var JA_LONG_STANDALONE = ['아','애','야','얘','어','에','여','예','오','와','왜','외','요','우','워','웨','위','유','으','의','이'];
+/* ㅛ·ㅑ·ㅕ·ㅠ 같은 요음 모음은 기본 모음으로 되돌려 길이를 잴 때 쓴다 */
+var JA_BASE_VOWEL = { 0:0, 1:1, 2:0, 3:1, 4:4, 5:5, 6:4, 7:5, 8:8, 12:8, 13:13, 17:17, 20:20 };
+
+/* ---------- 가나 → 로마자 (헵번식) ---------- */
+var JA_KANA_ROMAJI = {
+  'あ':'a','い':'i','う':'u','え':'e','お':'o',
+  'か':'ka','き':'ki','く':'ku','け':'ke','こ':'ko',
+  'が':'ga','ぎ':'gi','ぐ':'gu','げ':'ge','ご':'go',
+  'さ':'sa','し':'shi','す':'su','せ':'se','そ':'so',
+  'ざ':'za','じ':'ji','ず':'zu','ぜ':'ze','ぞ':'zo',
+  'た':'ta','ち':'chi','つ':'tsu','て':'te','と':'to',
+  'だ':'da','ぢ':'ji','づ':'zu','で':'de','ど':'do',
+  'な':'na','に':'ni','ぬ':'nu','ね':'ne','の':'no',
+  'は':'ha','ひ':'hi','ふ':'fu','へ':'he','ほ':'ho',
+  'ば':'ba','び':'bi','ぶ':'bu','べ':'be','ぼ':'bo',
+  'ぱ':'pa','ぴ':'pi','ぷ':'pu','ぺ':'pe','ぽ':'po',
+  'ま':'ma','み':'mi','む':'mu','め':'me','も':'mo',
+  'や':'ya','ゆ':'yu','よ':'yo',
+  'ら':'ra','り':'ri','る':'ru','れ':'re','ろ':'ro',
+  'わ':'wa','ゐ':'i','ゑ':'e','を':'o','ゔ':'vu',
+  'きゃ':'kya','きゅ':'kyu','きょ':'kyo',
+  'ぎゃ':'gya','ぎゅ':'gyu','ぎょ':'gyo',
+  'しゃ':'sha','しゅ':'shu','しょ':'sho',
+  'じゃ':'ja','じゅ':'ju','じょ':'jo',
+  'ちゃ':'cha','ちゅ':'chu','ちょ':'cho',
+  'にゃ':'nya','にゅ':'nyu','にょ':'nyo',
+  'ひゃ':'hya','ひゅ':'hyu','ひょ':'hyo',
+  'びゃ':'bya','びゅ':'byu','びょ':'byo',
+  'ぴゃ':'pya','ぴゅ':'pyu','ぴょ':'pyo',
+  'みゃ':'mya','みゅ':'myu','みょ':'myo',
+  'りゃ':'rya','りゅ':'ryu','りょ':'ryo',
+  'ふぁ':'fa','ふぃ':'fi','ふぇ':'fe','ふぉ':'fo',
+  'てぃ':'ti','でぃ':'di','とぅ':'tu','どぅ':'du',
+  'うぃ':'wi','うぇ':'we','うぉ':'wo',
+  'しぇ':'she','じぇ':'je','ちぇ':'che',
+  'つぁ':'tsa','つぃ':'tsi','つぇ':'tse','つぉ':'tso',
+  'ゔぁ':'va','ゔぃ':'vi','ゔぇ':'ve','ゔぉ':'vo'
+};
+var JA_MACRON = { a:'ā', i:'ī', u:'ū', e:'ē', o:'ō' };
+
+function jaToHira(s){
+  var out = '';
+  s = String(s || '');
+  for (var i = 0; i < s.length; i++){
+    var ch = s.charAt(i), c = ch.charCodeAt(0);
+    if (ch === 'ヵ') out += 'か';
+    else if (ch === 'ヶ') out += 'け';
+    else if (c >= 0x30A1 && c <= 0x30F6) out += String.fromCharCode(c - 0x60);
+    else out += ch;
+  }
+  return out;
+}
+function jaIsKanaChar(ch){
+  if (!ch) return false;
+  var c = ch.charCodeAt(0);
+  return (c >= 0x3040 && c <= 0x309F) || (c >= 0x30A0 && c <= 0x30FF) || ch === 'ー';
+}
+function jaIsKanjiChar(ch){
+  if (!ch) return false;
+  var c = ch.charCodeAt(0);
+  return (c >= 0x4E00 && c <= 0x9FFF) || ch === '々' || ch === '〆';
+}
+function jaMoraAt(s, i){
+  if (i >= s.length) return null;
+  var ch = s.charAt(i);
+  if (ch === 'っ' || ch === 'ー' || ch === 'ん') return { mora: ch, ko: null, len: 1, special: true };
+  var two = s.substr(i, 2);
+  if (two.length === 2 && JA_KANA_KO[two] != null) return { mora: two, ko: JA_KANA_KO[two], len: 2 };
+  if (JA_KANA_KO[ch] != null) return { mora: ch, ko: JA_KANA_KO[ch], len: 1 };
+  return null;
+}
+var JA_ROW_VOWEL = 'あいうえおやゆよ';
+var JA_ROW_N = 'なにぬねの';
+var JA_ROW_M = 'まみむめもばびぶべぼぱぴぷぺぽ';
+var JA_ROW_K = 'かきくけこがぎぐげご';
+
+function jaCodaAdd(syls, jong){
+  if (syls.length){
+    var last = syls[syls.length - 1];
+    var d = jaDecomp(last.ko);
+    if (d.jong === 0){ last.ko = jaComp(d.cho, d.jung, jong); return true; }
+  }
+  return false;
+}
+function jaMacronLast(out){
+  var last = out.charAt(out.length - 1);
+  if (JA_MACRON[last]) return out.slice(0, -1) + JA_MACRON[last];
+  return out;
+}
+
+/* ---------- 가나 읽기 → 한글 발음 ---------- */
+function jaConvertKana(reading, endFlag){
+  var s = jaToHira(reading);
+  var syls = [];   /* {ko, weak, long} */
+  var details = { }; /* tag → [detail…] */
+  var tagOrder = [];
+  function tag(t, d){
+    if (!details[t]){ details[t] = []; tagOrder.push(t); }
+    if (d && details[t].indexOf(d) < 0) details[t].push(d);
+  }
+  var i = 0, pendingGem = false;
+  while (i < s.length){
+    var ch = s.charAt(i);
+    if (ch === 'っ'){ pendingGem = true; i++; continue; }
+    if (ch === 'ー'){
+      if (syls.length){
+        var lj = jaDecomp(syls[syls.length - 1].ko).jung;
+        syls.push({ ko: JA_LONG_STANDALONE[lj] || '으', weak: false, long: true });
+        tag('장음', 'ー');
+      }
+      i++; continue;
+    }
+    if (ch === 'ん'){
+      var nv = jaMoraAt(s, i + 1);
+      var nc;
+      if (!nv) nc = { jong: endFlag ? 21 : 4, label: endFlag ? 'ㅇ' : 'ㄴ' };
+      else {
+        var nm = nv.mora.charAt(0);
+        if (JA_ROW_M.indexOf(nm) >= 0) nc = { jong: 16, label: 'ㅁ' };
+        else if (JA_ROW_K.indexOf(nm) >= 0) nc = { jong: 21, label: 'ㅇ' };
+        else nc = { jong: 4, label: 'ㄴ' };
+      }
+      if (pendingGem){ jaCodaAdd(syls, 19); pendingGem = false; }
+      var added = jaCodaAdd(syls, nc.jong);
+      if (!added){
+        if (nc.jong === 16) syls.push({ ko: jaComp(6, 18, 0), weak: false, long: false });
+        else if (nc.jong === 21) syls.push({ ko: jaComp(11, 18, 21), weak: false, long: false });
+        else syls.push({ ko: jaComp(2, 18, 4), weak: false, long: false });
+      }
+      tag('ん', nc.label);
+      i++; continue;
+    }
+    var mv = jaMoraAt(s, i);
+    if (!mv){ i++; continue; }
+    if (pendingGem){
+      if (syls.length) jaCodaAdd(syls, 19);
+      pendingGem = false;
+      tag('촉음', 'っ');
+    }
+    var prevCh = i > 0 ? s.charAt(i - 1) : '';
+    var weak = false;
+    if (mv.mora === 'す' && (prevCh === 'で' || prevCh === 'ま')) weak = true;
+    if (mv.mora === 'し' && prevCh === 'で' && s.charAt(i + 1) === 'た') weak = true;
+    syls.push({ ko: mv.ko, weak: weak, long: false });
+    if (weak) tag('무성화', mv.mora);
+    i += mv.len;
+    /* 모음 연장: おう·おお·うう·えい·ええ·ああ·いい (요음 뒤에서는 기본 모음으로) */
+    var nv2 = jaMoraAt(s, i);
+    if (nv2 && !nv2.special){
+      var j = jaDecomp(mv.ko).jung;
+      var base = JA_BASE_VOWEL[j] != null ? JA_BASE_VOWEL[j] : -1;
+      var nm2 = nv2.mora;
+      var longChar = null;
+      if ((nm2 === 'う' || nm2 === 'お') && base === 8) longChar = '오';
+      else if (nm2 === 'う' && base === 13) longChar = '우';
+      else if (nm2 === 'う' && base === 17) longChar = '유';
+      else if ((nm2 === 'い' || nm2 === 'え') && base === 5) longChar = '에';
+      else if (nm2 === 'あ' && base === 0) longChar = '아';
+      else if (nm2 === 'い' && base === 20) longChar = '이';
+      if (longChar){
+        syls.push({ ko: longChar, weak: false, long: true });
+        tag('장음', nm2);
+        i += nv2.len;
+      }
+    }
+  }
+  if (pendingGem && syls.length) jaCodaAdd(syls, 19);
+
+  var ko = '', koHtml = '', weakSegs = [];
+  for (var k = 0; k < syls.length; k++){
+    var sy = syls[k];
+    var start = ko.length;
+    ko += sy.ko;
+    if (sy.weak){
+      weakSegs.push({ start: start, len: sy.ko.length });
+      koHtml += '<span class="weak">' + sy.ko + '</span>';
+    } else if (sy.long){
+      koHtml += '<span class="long">' + sy.ko + '</span>';
+    } else {
+      koHtml += sy.ko;
+    }
+  }
+  return {
+    ko: ko, koHtml: koHtml, weakSegs: weakSegs,
+    tags: tagOrder, details: details,
+    romaji: jaKanaToRomaji(reading)
+  };
+}
+
+/* ---------- 가나 읽기 → 로마자 ---------- */
+function jaKanaToRomaji(reading){
+  var s = jaToHira(reading);
+  var out = '', i = 0, pendingGem = false;
+  while (i < s.length){
+    var ch = s.charAt(i);
+    if (ch === 'っ'){ pendingGem = true; i++; continue; }
+    if (ch === 'ー'){ out = jaMacronLast(out); i++; continue; }
+    if (ch === 'ん'){
+      var nn = jaMoraAt(s, i + 1);
+      out += 'n';
+      if (nn && !nn.special && /^[あいうえおやゆよ]/.test(nn.mora)) out += "'";
+      i++; continue;
+    }
+    var mv = jaMoraAt(s, i);
+    if (!mv){ i++; continue; }
+    var r = JA_KANA_ROMAJI[mv.mora] || JA_KANA_ROMAJI[jaToHira(mv.mora).charAt(0)] || '';
+    if (pendingGem){
+      if (r) out += r.charAt(0);
+      pendingGem = false;
+    }
+    out += r;
+    i += mv.len;
+    var nv = jaMoraAt(s, i);
+    if (nv && !nv.special){
+      var lastCh = r.charAt(r.length - 1);
+      var nm = nv.mora;
+      var lengthens = false;
+      if (lastCh === 'o' && (nm === 'う' || nm === 'お')) lengthens = true;
+      else if (lastCh === 'u' && nm === 'う') lengthens = true;
+      else if (lastCh === 'e' && nm === 'え') lengthens = true;
+      else if (lastCh === 'a' && nm === 'あ') lengthens = true;
+      if (lengthens){ out = jaMacronLast(out); i += nv.len; }
+    }
+  }
+  return out;
+}
+
+/* ---------- 상용 한자·단어 사전 ---------- */
+var JA_DICT_RAW = `# ===== 인사·일상 표현 =====
+こんにちは|こんにちは|안녕하세요|곤니치와|konnichiwa
+こんばんは|こんばんは|안녕하세요 (저녁)|콤방와|konbanwa
+おはよう|おはよう|좋은 아침
+おはようございます|おはようございます|좋은 아침입니다
+ありがとう|ありがとう|고마워
+ありがとうございます|ありがとうございます|감사합니다
+すみません|すみません|실례합니다, 죄송합니다
+ごめんなさい|ごめんなさい|미안해요
+いただきます|いただきます|잘 먹겠습니다
+ごちそうさま|ごちそうさま|잘 먹었습니다
+ごちそうさまでした|ごちそうさまでした|잘 먹었습니다
+お願いします|おねがいします|부탁합니다
+おねがいします|おねがいします|부탁합니다
+お願い|おねがい|부탁
+おねがい|おねがい|부탁
+はい|はい|네
+いいえ|いいえ|아니요
+お元気ですか|おげんきですか|잘 지내세요?
+おかげさまで|おかげさまで|덕분에요
+さようなら|さようなら|안녕히 가세요
+またね|またね|또 만나요
+じゃあね|じゃあね|그럼 안녕
+おやすみ|おやすみ|잘 자
+おやすみなさい|おやすみなさい|안녕히 주무세요
+おかえり|おかえり|어서 와
+おかえりなさい|おかえりなさい|어서 오세요
+いってきます|いってきます|다녀오겠습니다
+いってらっしゃい|いってらっしゃい|다녀오세요
+はじめまして|はじめまして|처음 뵙겠습니다
+よろしく|よろしく|잘 부탁해요
+よろしくお願いします|よろしくおねがいします|잘 부탁드립니다
+おめでとう|おめでとう|축하해
+おめでとうございます|おめでとうございます|축하합니다
+おつかれさま|おつかれさま|수고했어요
+おつかれさまでした|おつかれさまでした|수고하셨습니다
+失礼します|しつれいします|실례합니다
+失礼しました|しつれいしました|실례했습니다
+どういたしまして|どういたしまして|천만에요
+お大事に|おだいじに|몸조심하세요
+かしこまりました|かしこまりました|알겠습니다
+なるほど|なるほど|그렇군요
+そうですね|そうですね|그렇네요
+そうですか|そうですか|그래요?
+ほんとう|ほんとう|정말
+本当|ほんとう|정말
+本当ですか|ほんとうですか|정말이에요?
+うそ|うそ|거짓말
+やばい|やばい|큰일이다, 대박
+すごい|すごい|대단해
+かわいい|かわいい|귀여워
+おいしい|おいしい|맛있어
+うれしい|うれしい|기뻐
+たのしい|たのしい|즐거워
+かなしい|かなしい|슬퍼
+いたい|いたい|아파
+こわい|こわい|무서워
+あつい|あつい|더워, 뜨거워
+さむい|さむい|추워
+つめたい|つめたい|차가워
+あたたかい|あたたかい|따뜻해
+おおきい|おおきい|커
+ちいさい|ちいさい|작아
+ながい|ながい|길어
+みじかい|みじかい|짧아
+たかい|たかい|비싸다, 높다
+やすい|やすい|싸다
+おもしろい|おもしろい|재미있어
+つまらない|つまらない|재미없어
+むずかしい|むずかしい|어려워
+やさしい|やさしい|쉬워, 친절해
+はやい|はやい|빨라
+おそい|おそい|느려
+いそがしい|いそがしい|바빠
+げんき|げんき|건강, 기운
+元気|げんき|건강, 기운
+だいじょうぶ|だいじょうぶ|괜찮아
+大丈夫|だいじょうぶ|괜찮아
+大丈夫です|だいじょうぶです|괜찮아요
+いやだ|いやだ|싫어
+いい|いい|좋아
+だめ|だめ|안 돼
+ちょっと|ちょっと|잠깐, 조금
+すこし|すこし|조금
+少し|すこし|조금
+たくさん|たくさん|많이
+もっと|もっと|더
+もう|もう|이미, 벌써
+まだ|まだ|아직
+また|また|또, 다시
+いつも|いつも|언제나
+はじめて|はじめて|처음
+はじめ|はじめ|처음, 시작
+# ===== 대명사·지시사·의문사 =====
+私|わたし|나, 저
+わたし|わたし|나, 저
+僕|ぼく|나 (남자)
+俺|おれ|나 (거침)
+あなた|あなた|당신
+君|きみ|너
+彼|かれ|그
+彼女|かのじょ|그녀, 여자친구
+彼氏|かれし|남자친구
+私たち|わたしたち|우리들
+みんな|みんな|모두
+みなさん|みなさん|여러분
+自分|じぶん|자기
+これ|これ|이것
+それ|それ|그것
+あれ|あれ|저것
+この|この|이
+その|その|그
+あの|あの|저
+ここ|ここ|여기
+そこ|そこ|거기
+あそこ|あそこ|저기
+どこ|どこ|어디
+どれ|どれ|어느 것
+どの|どの|어느
+だれ|だれ|누구
+誰|だれ|누구
+なに|なに|무엇
+何|なに|무엇
+いつ|いつ|언제
+なぜ|なぜ|왜
+どうして|どうして|어째서
+どう|どう|어떻게
+どうですか|どうですか|어때요?
+いくら|いくら|얼마
+いくらですか|いくらですか|얼마예요?
+いくつ|いくつ|몇 개
+どちら|どちら|어느 쪽
+こちら|こちら|이쪽
+そちら|そちら|그쪽
+あちら|あちら|저쪽
+こんな|こんな|이런
+そんな|そんな|그런
+あんな|あんな|저런
+# ===== 음식 =====
+ご飯|ごはん|밥
+朝ご飯|あさごはん|아침밥
+昼ご飯|ひるごはん|점심밥
+晩ご飯|ばんごはん|저녁밥
+水|みず|물
+お茶|おちゃ|차 (녹차)
+お湯|おゆ|뜨거운 물
+コーヒー|コーヒー|커피
+ビール|ビール|맥주
+ジュース|ジュース|주스
+牛乳|ぎゅうにゅう|우유
+パン|パン|빵
+卵|たまご|계란, 달걀
+肉|にく|고기
+魚|さかな|생선, 물고기
+野菜|やさい|채소
+果物|くだもの|과일
+りんご|りんご|사과
+みかん|みかん|귤
+お菓子|おかし|과자
+ラーメン|ラーメン|라멘|라아멘
+寿司|すし|초밥
+天ぷら|てんぷら|덴푸라
+うどん|うどん|우동
+カレー|カレー|카레
+味噌汁|みそしる|된장국
+ケーキ|ケーキ|케이크
+砂糖|さとう|설탕
+塩|しお|소금
+醤油|しょうゆ|간장
+ピザ|ピザ|피자
+お弁当|おべんとう|도시락
+弁当|べんとう|도시락
+メニュー|メニュー|메뉴
+おすすめ|おすすめ|추천
+注文|ちゅうもん|주문
+会計|かいけい|계산
+お会計|おかいけい|계산
+勘定|かんじょう|계산
+朝食|ちょうしょく|조식
+昼食|ちゅうしょく|중식
+夕食|ゆうしょく|석식
+食堂|しょくどう|식당
+居酒屋|いざかや|이자카야
+レストラン|レストラン|레스토랑
+お会計をお願いします|おかいけいをおねがいします|계산서 주세요
+これをください|これをください|이거 주세요
+水をください|みずをください|물 주세요
+おすすめは何ですか|おすすめはなんですか|추천은 뭐예요?
+これは何ですか|これはなんですか|이게 뭐예요?
+何ですか|なんですか|뭐예요?
+# ===== 장소·교통·방향 =====
+家|いえ|집
+うち|うち|집 (우리 집)
+部屋|へや|방
+台所|だいどころ|부엌
+キッチン|キッチン|주방
+トイレ|トイレ|화장실
+お手洗い|おてあらい|화장실
+風呂|ふろ|욕실, 목욕
+窓|まど|창문
+ドア|ドア|문
+鍵|かぎ|열쇠
+机|つくえ|책상
+椅子|いす|의자
+ベッド|ベッド|침대
+テーブル|テーブル|테이블
+テレビ|テレビ|TV
+電話|でんわ|전화
+学校|がっこう|학교
+大学|だいがく|대학교
+会社|かいしゃ|회사
+駅|えき|역
+空港|くうこう|공항
+病院|びょういん|병원
+銀行|ぎんこう|은행
+郵便局|ゆうびんきょく|우체국
+コンビニ|コンビニ|편의점
+スーパー|スーパー|슈퍼마켓
+デパート|デパート|백화점
+お店|おみせ|가게
+店|みせ|가게
+公園|こうえん|공원
+図書館|としょかん|도서관
+映画館|えいがかん|영화관
+神社|じんじゃ|신사
+お寺|おてら|절
+寺|てら|절
+城|しろ|성
+道|みち|길
+交差点|こうさてん|교차로
+信号|しんごう|신호
+バス|バス|버스
+電車|でんしゃ|전철
+地下鉄|ちかてつ|지하철
+新幹線|しんかんせん|신칸센
+飛行機|ひこうき|비행기
+車|くるま|자동차
+自転車|じてんしゃ|자전거
+タクシー|タクシー|택시
+切符|きっぷ|표
+改札|かいさつ|개찰구
+入口|いりぐち|입구
+出口|でぐち|출구
+右|みぎ|오른쪽
+左|ひだり|왼쪽
+前|まえ|앞
+後ろ|うしろ|뒤
+上|うえ|위
+下|した|아래
+中|なか|안, 속
+外|そと|밖
+隣|となり|옆
+近く|ちかく|근처
+近い|ちかい|가까워
+遠い|とおい|멀어
+東|ひがし|동쪽
+西|にし|서쪽
+南|みなみ|남쪽
+北|きた|북쪽
+トイレはどこですか|といれはどこですか|화장실이 어디예요?
+駅はどこですか|えきはどこですか|역이 어디예요?
+# ===== 시간 =====
+今|いま|지금
+今日|きょう|오늘
+明日|あした|내일
+昨日|きのう|어제
+朝|あさ|아침
+昼|ひる|낮, 점심
+夜|よる|밤
+晩|ばん|저녁
+夕方|ゆうがた|저녁때
+毎日|まいにち|매일
+毎朝|まいあさ|매일 아침
+毎晩|まいばん|매일 밤
+今朝|けさ|오늘 아침
+今晩|こんばん|오늘 밤
+今夜|こんや|오늘 밤
+時間|じかん|시간
+分|ふん|분 (시간)
+時|とき|때, 시
+時計|とけい|시계
+曜日|ようび|요일
+月曜日|げつようび|월요일
+火曜日|かようび|화요일
+水曜日|すいようび|수요일
+木曜日|もくようび|목요일
+金曜日|きんようび|금요일
+土曜日|どようび|토요일
+日曜日|にちようび|일요일
+週末|しゅうまつ|주말
+今週|こんしゅう|이번 주
+来週|らいしゅう|다음 주
+先週|せんしゅう|지난주
+来月|らいげつ|다음 달
+先月|せんげつ|지난달
+今年|ことし|올해
+来年|らいねん|내년
+去年|きょねん|작년
+誕生日|たんじょうび|생일
+休み|やすみ|휴일, 휴식
+休日|きゅうじつ|휴일
+夏休み|なつやすみ|여름방학
+春休み|はるやすみ|봄방학
+冬休み|ふゆやすみ|겨울방학
+週|しゅう|주
+月|つき|달
+年|とし|해, 나이
+何時|なんじ|몇 시
+何分|なんぷん|몇 분
+午前|ごぜん|오전
+午後|ごご|오후
+# ===== 사람·가족·직업 =====
+人|ひと|사람
+方|かた|분 (사람)
+男|おとこ|남자
+女|おんな|여자
+男の子|おとこのこ|남자아이
+女の子|おんなのこ|여자아이
+子供|こども|아이
+大人|おとな|어른
+友達|ともだち|친구
+家族|かぞく|가족
+お父さん|おとうさん|아버지
+お母さん|おかあさん|어머니
+父|ちち|아버지 (내)
+母|はは|어머니 (내)
+兄弟|きょうだい|형제
+姉|あね|언니, 누나 (내)
+妹|いもうと|여동생
+兄|あに|형, 오빠 (내)
+弟|おとうと|남동생
+おじいさん|おじいさん|할아버지
+おばあさん|おばあさん|할머니
+夫|おっと|남편
+妻|つま|아내
+先生|せんせい|선생님
+学生|がくせい|학생
+留学生|りゅうがくせい|유학생
+医者|いしゃ|의사
+看護師|かんごし|간호사
+警察|けいさつ|경찰
+店員|てんいん|점원
+社員|しゃいん|사원
+会社員|かいしゃいん|회사원
+運転手|うんてんしゅ|운전사
+料理人|りょうりにん|요리사
+歌手|かしゅ|가수
+俳優|はいゆう|배우
+有名|ゆうめい|유명
+# ===== 몸·건강 =====
+体|からだ|몸
+頭|あたま|머리
+顔|かお|얼굴
+目|め|눈
+耳|みみ|귀
+鼻|はな|코
+口|くち|입
+歯|は|이
+手|て|손
+足|あし|발, 다리
+指|ゆび|손가락
+お腹|おなか|배 (복부)
+お腹が空いた|おなかがすいた|배고프다
+喉|のど|목구멍
+風邪|かぜ|감기
+病気|びょうき|병
+薬|くすり|약
+熱|ねつ|열
+健康|けんこう|건강
+# ===== 학교·직장·생활 =====
+勉強|べんきょう|공부
+宿題|しゅくだい|숙제
+試験|しけん|시험
+テスト|テスト|시험, 테스트
+質問|しつもん|질문
+問題|もんだい|문제
+答え|こたえ|대답, 답
+意味|いみ|뜻, 의미
+単語|たんご|단어
+日本語|にほんご|일본어
+英語|えいご|영어
+韓国語|かんこくご|한국어
+中国語|ちゅうごくご|중국어
+言葉|ことば|말, 단어
+話|はなし|이야기
+仕事|しごと|일, 직장
+会議|かいぎ|회의
+約束|やくそく|약속
+予定|よてい|예정
+用事|ようじ|볼일
+本|ほん|책
+雑誌|ざっし|잡지
+新聞|しんぶん|신문|심분
+写真|しゃしん|사진
+映画|えいが|영화
+音楽|おんがく|음악
+手紙|てがみ|편지
+メール|メール|이메일
+パソコン|パソコン|컴퓨터
+電話番号|でんわばんごう|전화번호
+名前|なまえ|이름
+住所|じゅうしょ|주소
+国|くに|나라
+韓国|かんこく|한국
+日本|にほん|일본|니혼
+韓国人|かんこくじん|한국인
+日本人|にほんじん|일본인|니혼진
+外国|がいこく|외국
+外国語|がいこくご|외국어
+旅行|りょこう|여행
+買い物|かいもの|쇼핑
+散歩|さんぽ|산책
+運動|うんどう|운동
+料理|りょうり|요리
+洗濯|せんたく|빨래
+掃除|そうじ|청소
+お金|おかね|돈
+値段|ねだん|가격
+値引き|ねびき|할인
+消費税|しょうひぜい|소비세
+円|えん|엔 (화폐)
+ウォン|ウォン|원 (화폐)
+ドル|ドル|달러
+カード|カード|카드
+現金|げんきん|현금
+領収書|りょうしゅうしょ|영수증
+レシート|レシート|영수증
+# ===== 동사 (기본형) =====
+食べる|たべる|먹다
+飲む|のむ|마시다
+行く|いく|가다
+来る|くる|오다
+帰る|かえる|돌아가다, 집에 가다
+見る|みる|보다
+聞く|きく|듣다, 묻다
+話す|はなす|말하다
+読む|よむ|읽다
+書く|かく|쓰다
+買う|かう|사다
+売る|うる|팔다
+する|する|하다
+勉強する|べんきょうする|공부하다
+待つ|まつ|기다리다
+言う|いう|말하다
+撮る|とる|찍다
+分かる|わかる|알다, 이해하다
+知る|しる|알다
+思う|おもう|생각하다|오모우|omou
+使う|つかう|사용하다
+作る|つくる|만들다
+入る|はいる|들어가다
+出る|でる|나가다
+座る|すわる|앉다
+立つ|たつ|서다
+歩く|あるく|걷다
+休む|やすむ|쉬다
+働く|はたらく|일하다
+起きる|おきる|일어나다
+寝る|ねる|자다
+着る|きる|입다
+洗う|あらう|씻다
+開ける|あける|열다
+閉める|しめる|닫다
+つける|つける|켜다
+消す|けす|끄다
+押す|おす|누르다
+引く|ひく|당기다
+曲がる|まがる|돌다, 꺾다
+止まる|とまる|멈추다
+乗る|のる|타다
+降りる|おりる|내리다
+教える|おしえる|가르치다, 알려주다
+入れる|いれる|넣다
+出す|だす|내다
+持つ|もつ|들다, 가지다
+待って|まって|기다려
+言って|いって|말하고
+撮って|とって|찍어
+# ===== 동사 (ます형·활용) =====
+食べます|たべます|먹습니다
+飲みます|のみます|마십니다
+行きます|いきます|갑니다
+来ます|きます|옵니다
+帰ります|かえります|돌아갑니다
+見ます|みます|봅니다
+聞きます|ききます|듣습니다, 묻습니다
+言います|いいます|말합니다
+話します|はなします|말합니다
+読みます|よみます|읽습니다
+書きます|かきます|씁니다
+買います|かいます|삽니다
+待ちます|まちます|기다립니다
+待ってください|まってください|기다려 주세요
+ください|ください|주세요
+下さい|ください|주세요
+あります|あります|있습니다
+いる|いる|있다 (사람)
+ある|ある|있다 (사물)
+ない|ない|없다
+ありません|ありません|없습니다
+分かります|わかります|알겠습니다, 이해합니다
+分かりません|わかりません|모르겠습니다
+わかりません|わかりません|모르겠어요
+知っています|しっています|알고 있어요
+思います|おもいます|생각합니다
+使います|つかいます|사용합니다
+作ります|つくります|만듭니다
+入ります|はいります|들어갑니다
+出ます|でます|나갑니다
+座ります|すわります|앉습니다
+立ちます|たちます|섭니다
+歩きます|あるきます|걷습니다
+休みます|やすみます|쉽니다
+働きます|はたらきます|일합니다
+起きます|おきます|일어납니다
+寝ます|ねます|잡니다
+着ます|きます|입습니다
+洗います|あらいます|씻습니다
+乗ります|のります|탑니다
+降ります|おります|내립니다
+教えてください|おしえてください|가르쳐 주세요
+話せます|はなせます|말할 수 있어요
+日本語が少し話せます|にほんごがすこしはなせます|일본어를 조금 할 수 있어요
+もう一度|もういちど|한 번 더
+一度|いちど|한 번
+もう一度言ってください|もういちどいってください|한 번 더 말해 주세요
+ちょっと待ってください|ちょっとまってください|잠깐 기다려 주세요
+また来ます|またきます|또 올게요
+写真を撮ってもいいですか|しゃしんをとってもいいですか|사진 찍어도 돼요?
+撮ってもいいですか|とってもいいですか|찍어도 돼요?
+# ===== 숫자·조사·문법 =====
+ゼロ|ゼロ|0, 영
+ひゃく|ひゃく|백
+せん|せん|천
+まん|まん|만
+一|いち|하나, 일
+二|に|둘, 이
+三|さん|셋, 삼
+四|よん|넷, 사
+五|ご|다섯, 오
+六|ろく|여섯, 육
+七|なな|일곱, 칠
+八|はち|여덟, 팔
+九|きゅう|아홉, 구
+十|じゅう|열, 십
+百|ひゃく|백
+千|せん|천
+万|まん|만
+は|わ|조사 — ~은/는
+へ|え|조사 — ~로/에
+を|お|조사 — ~을/를
+が|が|조사 — ~이/가
+で|で|조사 — ~에서/로
+と|と|조사 — ~와/하고
+も|も|조사 — ~도
+か|か|조사 — ~인가요?
+ね|ね|조사 — ~네요
+よ|よ|조사 — ~해요
+の|の|조사 — ~의
+から|から|~부터, ~이니까
+まで|まで|~까지
+より|より|~보다
+です|です|~입니다
+ます|ます|~합니다
+でした|でした|~이었습니다
+ません|ません|~하지 않습니다
+じゃない|じゃない|~가 아니다
+ですね|ですね|~네요
+ましょう|ましょう|~합시다
+# ===== 기본 한자 단어 =====
+山|やま|산
+川|かわ|강
+空|そら|하늘
+雨|あめ|비
+雪|ゆき|눈 (날씨)
+風|かぜ|바람
+花|はな|꽃
+木|き|나무
+犬|いぬ|개
+猫|ねこ|고양이
+鳥|とり|새
+海|うみ|바다
+音|おと|소리
+色|いろ|색
+赤|あか|빨강
+青|あお|파랑
+白|しろ|하양
+黒|くろ|검정
+黄色|きいろ|노랑
+# ===== 형용사·부사 =====
+すき|すき|좋아함
+好き|すき|좋아함
+きらい|きらい|싫어함
+嫌い|きらい|싫어함
+じょうず|じょうず|잘함
+上手|じょうず|잘함
+へた|へた|못함
+下手|へた|못함
+ほしい|ほしい|갖고 싶다
+欲しい|ほしい|갖고 싶다
+# ===== 가나 표기 변형·지명 =====
+せんせい|せんせい|선생님
+がっこう|がっこう|학교
+きっぷ|きっぷ|표
+きって|きって|우표
+すし|すし|초밥
+かばん|かばん|가방
+ホテル|ホテル|호텔
+スマホ|スマホ|스마트폰
+ゲーム|ゲーム|게임
+カメラ|カメラ|카메라
+でんしゃ|でんしゃ|전철
+でんわ|でんわ|전화
+かいしゃ|かいしゃ|회사
+だいがく|だいがく|대학교
+びょういん|びょういん|병원
+しごと|しごと|일, 직장
+べんきょう|べんきょう|공부
+たまご|たまご|계란, 달걀
+くるま|くるま|자동차
+ひこうき|ひこうき|비행기
+東京|とうきょう|도쿄
+大阪|おおさか|오사카
+京都|きょうと|교토
+名古屋|なごや|나고야
+札幌|さっぽろ|삿포로
+福岡|ふくおか|후쿠오카
+ございます|ございます|있습니다 (정중)`;
+var JDICT = Object.create(null);
+(function(){
+  var lines = JA_DICT_RAW.split('\n');
+  for (var i = 0; i < lines.length; i++){
+    var ln = lines[i];
+    if (!ln || ln.charAt(0) === '#') continue;
+    var p = ln.split('|');
+    if (p.length < 3) continue;
+    var surface = p[0].trim();
+    if (!surface) continue;
+    JDICT[surface] = {
+      w: surface,
+      reading: p[1].trim(),
+      mean: p[2].trim(),
+      koOverride: (p[3] || '').trim(),
+      romajiOverride: (p[4] || '').trim()
+    };
+  }
+})();
+
+function jaHasTag(tk, t){ return tk && tk.tags && tk.tags.indexOf(t) >= 0; }
+
+/* ---------- 문장 사전 (대표 문장 20개) ---------- */
+var JA_SENT_DB = [
+  { s:"こんにちは。", ko:"곤니치와", mean:"안녕하세요", rules:[["ん","こんにちは의 'ん'은 'に' 앞에서 ㄴ 받침으로 들려요(곤니치와)."],["조사","인사말 끝의 'は'는 '와'로 읽어요."]] },
+  { s:"ありがとうございます。", ko:"아리가토오 고자이마[스]", mean:"감사합니다", rules:[["장음","ありがとう의 'とう'는 '오'를 길게 끌어 '토오'로 들려요."],["무성화","'ます' 끝의 'す'는 '스'가 거의 들리지 않을 만큼 짧고 약하게 발음해요."]] },
+  { s:"おはようございます。", ko:"오하요오 고자이마[스]", mean:"좋은 아침입니다", rules:[["장음","おはよう의 'よう'는 '오' 소리를 길게 끌어 '요오'로 들려요."],["무성화","'ます' 끝의 'す'는 짧고 약하게 들려요."]] },
+  { s:"すみません。", ko:"스미마셍", mean:"실례합니다 / 죄송합니다", rules:[["ん","문장 끝의 'ん'은 입을 닫고 콧소리로 울려 'ㅇ' 받침(마셍)처럼 들려요."]] },
+  { s:"いただきます。", ko:"이타다키마[스]", mean:"잘 먹겠습니다", rules:[["무성화","'ます' 끝의 'す'는 '스'가 거의 들리지 않게 짧게 발음해요."]] },
+  { s:"ごちそうさまでした。", ko:"고치소오사마데[시]타", mean:"잘 먹었습니다", rules:[["장음","ごちそう의 'そう'는 '소'를 길게 끌어 '소오'로 들려요."],["무성화","'でした'의 'し'는 '시'가 거의 들리지 않게 약하게 발음해요."]] },
+  { s:"お願いします。", ko:"오네가이시마[스]", mean:"부탁합니다", rules:[["무성화","'ます' 끝의 'す'는 짧고 약하게 들려요."]] },
+  { s:"いくらですか。", ko:"이쿠라데[스]카", mean:"얼마예요?", rules:[["무성화","'です'의 'す'는 '스'가 거의 들리지 않게 짧게 발음해요."]] },
+  { s:"これをください。", ko:"코레오 쿠다사이", mean:"이거 주세요", rules:[["조사","'を'는 조사로 쓰일 때 '오'로 읽어요."]] },
+  { s:"トイレはどこですか。", ko:"토이레와 도코데[스]카", mean:"화장실이 어디예요?", rules:[["조사","조사 'は'는 '와'로 읽어요."],["무성화","'です'의 'す'는 짧고 약하게 들려요."]] },
+  { s:"水をください。", ko:"미즈오 쿠다사이", mean:"물 좀 주세요", rules:[["조사","'を'는 조사로 쓰일 때 '오'로 읽어요."]] },
+  { s:"わかりません。", ko:"와카리마셍", mean:"모르겠어요", rules:[["ん","문장 끝의 'ん'은 콧소리로 울려 'ㅇ' 받침(마셍)처럼 들려요."]] },
+  { s:"すみません、もう一度言ってください。", ko:"스미마셍, 모오 이치도 잇테 쿠다사이", mean:"실례합니다, 한 번 더 말해 주세요", rules:[["ん","문장 끝 'ん'은 ㅇ 받침(마셍)처럼 울려요."],["장음","もう의 'う'는 '오'를 길게 끌어 '모오'로 들려요."],["촉음","言って의 'っ'는 'て' 앞에서 받침 ㅅ처럼 짧게 끊어 '잇테'로 들려요."]] },
+  { s:"日本語が少し話せます。", ko:"니홍고가 스코시 하나세마[스]", mean:"일본어를 조금 할 수 있어요", rules:[["ん","日本語의 'ん'은 'ご' 앞에서 ㅇ 받침으로 울려 '니홍고'로 들려요."],["무성화","'ます' 끝의 'す'는 짧고 약하게 들려요."]] },
+  { s:"駅はどこですか。", ko:"에키와 도코데[스]카", mean:"역이 어디예요?", rules:[["조사","조사 'は'는 '와'로 읽어요."],["무성화","'です'의 'す'는 짧고 약하게 들려요."]] },
+  { s:"お会計をお願いします。", ko:"오카이케에오 오네가이시마[스]", mean:"계산서 좀 주세요", rules:[["장음","お会計의 'けい'는 '에'를 길게 끌어 '케에'로 들려요."],["조사","'を'는 조사로 '오'로 읽어요."],["무성화","'ます' 끝의 'す'는 짧고 약하게 들려요."]] },
+  { s:"写真を撮ってもいいですか。", ko:"샤신오 톳테모 이이데[스]카", mean:"사진 찍어도 돼요?", rules:[["촉음","撮っての 'っ'는 'て' 앞에서 받침 ㅅ처럼 짧게 끊어 '톳테'로 들려요."],["무성화","'です'의 'す'는 짧고 약하게 들려요."]] },
+  { s:"ちょっと待ってください。", ko:"춋토 맛테 쿠다사이", mean:"잠깐만 기다려 주세요", rules:[["촉음","ちょっと·待って의 'っ'는 다음 자음 앞에서 받침 ㅅ처럼 짧게 끊어요."]] },
+  { s:"また来ます。", ko:"마타 키마[스]", mean:"또 올게요", rules:[["무성화","'ます' 끝의 'す'는 짧고 약하게 들려요."]] },
+  { s:"お元気ですか。", ko:"오겐키데[스]카", mean:"잘 지내세요?", rules:[["무성화","'です'의 'す'는 짧고 약하게 들려요."]] }
+];
+function jaNormKey(s){
+  return String(s || '').replace(/\u3000/g, ' ')
+    .replace(/\s+/g, '')
+    .replace(/^[\s「『（(【]+/, '')
+    .replace(/[\s。、．，,.!?！？…」』）)】]+$/, '');
+}
+var JA_SENT_MAP = Object.create(null);
+(function(){ for (var i = 0; i < JA_SENT_DB.length; i++) JA_SENT_MAP[jaNormKey(JA_SENT_DB[i].s)] = JA_SENT_DB[i]; })();
+
+/* ---------- 토큰 만들기 ---------- */
+function jaStripBrackets(s){ return String(s).replace(/[\[\]]/g, ''); }
+function jaWithWeakSpans(ko){
+  return jaEsc(ko).replace(/\[([^\]]+)\]/g, '<span class="weak">$1</span>');
+}
+function jaIsPhraseEndAfter(line, pos){
+  var c = line.charAt(pos);
+  if (!c) return true;
+  return /[。、．，,.!?！？…\s」』）)】]/.test(c);
+}
+function jaTokenFromEntry(entry, endFlag){
+  var cv = jaConvertKana(entry.reading, endFlag);
+  var ko = entry.koOverride || cv.ko;
+  var koHtml = entry.koOverride ? jaEsc(entry.koOverride) : cv.koHtml;
+  var romaji = entry.romajiOverride || cv.romaji;
+  var tags = cv.tags.slice();
+  var details = { };
+  for (var t in cv.details){ if (Object.prototype.hasOwnProperty.call(cv.details, t)) details[t] = cv.details[t].slice(); }
+  if (/^조사/.test(entry.mean) && tags.indexOf('조사') < 0){
+    tags.push('조사');
+    details['조사'] = ['조사'];
+  }
+  if (entry.koOverride){
+    tags = tags.filter(function(t){ return t !== '장음'; });
+    delete details['장음'];
+  }
+  return {
+    raw: entry.w, reading: entry.reading, ko: ko, koHtml: koHtml,
+    weakSegs: entry.koOverride ? [] : cv.weakSegs,
+    romaji: romaji, mean: entry.mean, tags: tags, details: details,
+    guessed: false
+  };
+}
+function jaTokenFromKana(reading, raw, endFlag){
+  var cv = jaConvertKana(reading, endFlag);
+  return {
+    raw: raw, reading: reading, ko: cv.ko, koHtml: cv.koHtml,
+    weakSegs: cv.weakSegs, romaji: cv.romaji, mean: '',
+    tags: cv.tags, details: cv.details, guessed: true
+  };
+}
+function jaDictBeginsAt(raw, pos){
+  var maxLen = Math.min(8, raw.length - pos);
+  for (var len = maxLen; len >= 1; len--){
+    if (JDICT[raw.substr(pos, len)]) return true;
+  }
+  return false;
+}
+function jaSegmentJapaneseRun(raw, baseIndex, line){
+  var n = raw.length;
+  var NEG = -1e9;
+  var best = [], choice = [];
+  for (var x = 0; x <= n; x++){ best.push(NEG); choice.push(null); }
+  best[0] = 0;
+  for (var i = 0; i < n; i++){
+    if (best[i] <= NEG / 2) continue;
+    var c = raw.charAt(i);
+    /* 사전 단어 후보 (최장 8글자) */
+    var maxLen = Math.min(8, n - i);
+    for (var len = 1; len <= maxLen; len++){
+      var sub = raw.substr(i, len);
+      var ent = JDICT[sub];
+      if (!ent) continue;
+      var isParticle = /^조사/.test(ent.mean);
+      var sc;
+      if (isParticle && len === 1){
+        /* 한 글자 조사는 앞뒤가 말이 될 때만 조사로 인정한다.
+           (がっこう의 'が'처럼 가나 낱말 안의 글자와 헷갈리지 않게) */
+        var nextCh = raw.charAt(i + 1);
+        var okParticle = (i + 1 >= n) || !jaIsKanaChar(nextCh) || jaDictBeginsAt(raw, i + 1);
+        if (!okParticle) continue;
+        sc = 13;
+      } else {
+        sc = len * 10 + (len > 1 ? 4 : 0) + (isParticle ? 1 : 3);
+      }
+      if (best[i] + sc > best[i + len]){
+        best[i + len] = best[i] + sc;
+        choice[i + len] = { type:'dict', from:i, len:len, ent: ent };
+      }
+    }
+    /* 사전에 없는 가나 덩어리 */
+    if (jaIsKanaChar(c)){
+      var j = i;
+      while (j < n && jaIsKanaChar(raw.charAt(j))) j++;
+      for (var k = i + 1; k <= j; k++){
+        var sc2 = (k - i) * 5;
+        if (best[i] + sc2 > best[k]){
+          best[k] = best[i] + sc2;
+          choice[k] = { type:'kana', from:i, len:k - i };
+        }
+      }
+    } else if (jaIsKanjiChar(c)){
+      var j2 = i;
+      while (j2 < n && jaIsKanjiChar(raw.charAt(j2))) j2++;
+      for (var k2 = i + 1; k2 <= j2; k2++){
+        var sc3 = (k2 - i) * 1;
+        if (best[i] + sc3 > best[k2]){
+          best[k2] = best[i] + sc3;
+          choice[k2] = { type:'unknown', from:i, len:k2 - i };
+        }
+      }
+    } else {
+      if (best[i] + 1 > best[i + 1]){
+        best[i + 1] = best[i] + 1;
+        choice[i + 1] = { type:'unknown', from:i, len:1 };
+      }
+    }
+  }
+  var steps = [], p = n;
+  while (p > 0){ var stp = choice[p]; steps.unshift(stp); p = stp.from; }
+  var tokens = [];
+  for (var s = 0; s < steps.length; s++){
+    var st = steps[s];
+    var piece = raw.substr(st.from, st.len);
+    var endFlag = jaIsPhraseEndAfter(line, baseIndex + st.from + st.len);
+    if (st.type === 'dict'){
+      tokens.push(jaTokenFromEntry(st.ent, endFlag));
+    } else if (st.type === 'kana'){
+      tokens.push(jaTokenFromKana(piece, piece, endFlag));
+    } else {
+      tokens.push({ type:'unknown', raw: piece, reading:'', ko:'', koHtml: jaEsc(piece), weakSegs:[], romaji:'', mean:'', tags:[], details:{}, guessed:true });
+    }
+  }
+  return tokens;
+}
+function jaSegmentLine(line){
+  var tokens = [];
+  var re = /[\u3040-\u30FF\u4E00-\u9FFF\u3005〆ー]+|[A-Za-z]+|[0-9０-９]+|[^\s]/g;
+  var m;
+  while ((m = re.exec(line))){
+    var raw = m[0];
+    if (/^[\u3040-\u30FF\u4E00-\u9FFF\u3005〆ー]/.test(raw)){
+      tokens = tokens.concat(jaSegmentJapaneseRun(raw, m.index, line));
+    } else if (/^[A-Za-z0-9０-９]/.test(raw)){
+      tokens.push({ type:'other', raw: raw, ko: raw, romaji: raw, tags:[], details:{} });
+    } else {
+      tokens.push({ type:'punct', raw: raw, ko: raw, romaji: raw, tags:[], details:{} });
+    }
+  }
+  return tokens;
+}
+
+/* ---------- 규칙 설명 만들기 ---------- */
+var JA_RULE_ORDER = ['장음','촉음','ん','무성화','조사'];
+function jaBuildRules(tokens){
+  var rules = [];
+  for (var r = 0; r < JA_RULE_ORDER.length; r++){
+    var t = JA_RULE_ORDER[r];
+    var ex = [], exKo = [], vars = [];
+    for (var i = 0; i < tokens.length; i++){
+      var tk = tokens[i];
+      if (!jaHasTag(tk, t)) continue;
+      if (ex.length < 3 && ex.indexOf(tk.raw) < 0){ ex.push(tk.raw); exKo.push(tk.ko); }
+      if (tk.details && tk.details[t]){
+        for (var d = 0; d < tk.details[t].length; d++){
+          var dv = tk.details[t][d];
+          if (vars.indexOf(dv) < 0 && dv !== 'っ' && dv !== 'ー') vars.push(dv);
+        }
+      }
+    }
+    if (!ex.length) continue;
+    var pair = ex.map(function(w, k){ return w + '→' + exKo[k]; }).join(', ');
+    var text = '';
+    if (t === '장음') text = "모음을 길게 끌어요 — " + pair + ". 'ー'나 おう·えい처럼 이어지는 모음은 앞소리를 길게 늘여 적었어요.";
+    else if (t === '촉음') text = "'っ'는 다음 자음 앞에서 짧게 끊어요 — " + pair + "처럼 받침 ㅅ으로 적었어요.";
+    else if (t === 'ん') text = "'ん'은 뒤에 오는 소리에 따라 ㄴ·ㅁ·ㅇ 받침으로 울려요 — " + pair + (vars.length ? " (" + vars.join('·') + " 받침)" : "") + ".";
+    else if (t === '무성화') text = "'です·ます' 끝의 'す'는 '스'가 거의 들리지 않을 만큼 짧게 발음해요 — " + pair + ".";
+    else if (t === '조사') text = "조사로 쓰인 'は'는 '와', 'へ'는 '에', 'を'는 '오'로 읽어요 — " + pair + ".";
+    rules.push({ tag: t, text: text });
+  }
+  return rules;
+}
+function jaDedupeRules(rules){
+  var seen = {}, out = [];
+  for (var i = 0; i < rules.length; i++){
+    var k = (rules[i].tag || '') + '|' + rules[i].text;
+    if (!seen[k]){ seen[k] = 1; out.push(rules[i]); }
+  }
+  return out;
+}
+
+/* ---------- 한 줄 분석 ---------- */
+function jaIsGlueToken(tk){
+  if (!tk || tk.type === 'punct' || tk.type === 'other' || tk.type === 'unknown') return false;
+  if (jaHasTag(tk, '조사')) return true;
+  var s = tk.raw;
+  return /^(です|ます|でした|ません|じゃない|ですね|ましょう)$/.test(s);
+}
+function jaJoinTokens(tokens, htmlMode){
+  var ko = '', romaji = '', prevKind = null;
+  for (var i = 0; i < tokens.length; i++){
+    var tk = tokens[i];
+    var piece = htmlMode ? (tk.koHtml != null ? tk.koHtml : jaEsc(tk.ko || tk.raw)) : (tk.ko || tk.raw);
+    var rom = tk.romaji != null ? tk.romaji : tk.raw;
+    if (tk.type === 'punct'){
+      var PMAP = { '。':'.', '、':', ', '．':'.', '，':', ', '！':'!', '？':'?', '…':'…' };
+      rom = PMAP[tk.raw] != null ? PMAP[tk.raw] : '';
+      if (tk.raw === '、' || tk.raw === '，'){ piece = ', '; }
+    }
+    if (tk.type === 'punct' || tk.type === 'other' || tk.type === 'unknown'){
+      ko += piece; romaji += rom;
+      prevKind = tk.type;
+      continue;
+    }
+    var needSpace = false;
+    if (i > 0 && prevKind !== 'punct'){
+      if (!jaIsGlueToken(tk)) needSpace = true;
+    }
+    if (needSpace){ ko += ' '; romaji += ' '; }
+    ko += piece; romaji += rom;
+    prevKind = tk.type || 'word';
+  }
+  return { ko: ko, romaji: romaji };
+}
+function jaWordsFromTokens(tokens){
+  var words = [];
+  for (var i = 0; i < tokens.length; i++){
+    var tk = tokens[i];
+    if (tk.type === 'punct' || tk.type === 'other') continue;
+    words.push(tk);
+  }
+  return words;
+}
+function jaMeaningFromTokens(tokens){
+  var items = [];
+  for (var i = 0; i < tokens.length; i++){
+    var tk = tokens[i];
+    if (tk.type === 'punct' || tk.type === 'other' || tk.type === 'unknown') continue;
+    if (tk.mean) items.push({ w: tk.raw, mean: tk.mean });
+  }
+  if (items.length){
+    var html = '<span class="mean-note">내장 사전으로 단어별 뜻을 풀어 드려요</span><span class="mean-words">' +
+      items.map(function(x){ return '<b>' + jaEsc(x.w) + '</b> ' + jaEsc(x.mean); }).join('<span class="dot">·</span>') + '</span>';
+    var plain = '단어별 뜻 — ' + items.map(function(x){ return x.w + ' ' + x.mean; }).join(' · ');
+    return { html: html, plain: plain };
+  }
+  return { html: '단어별 뜻을 찾지 못했어요. 단어 카드에서 읽는 법을 확인해 보세요.', plain: '단어별 뜻을 찾지 못했어요.' };
+}
+function jaFromEngine(line){
+  var tokens = jaSegmentLine(line);
+  if (!tokens.length) return null;
+  var joined = jaJoinTokens(tokens, true);
+  var joinedPlain = jaJoinTokens(tokens, false);
+  var words = jaWordsFromTokens(tokens);
+  var rules = jaBuildRules(tokens);
+  if (words.length === 1 && words[0].mean){
+    var meanHtml = jaEsc(words[0].mean), meanPlain = words[0].mean;
+  } else {
+    var mm = jaMeaningFromTokens(tokens);
+    var meanHtml = mm.html, meanPlain = mm.plain;
+  }
+  var reading = tokens.filter(function(t){ return t.reading; }).map(function(t){ return t.reading; }).join(' ');
+  return {
+    raw: line, db: false,
+    koHtml: joined.ko, koText: jaStripBrackets(joinedPlain.ko),
+    romaji: joinedPlain.romaji, reading: reading,
+    meaningHtml: meanHtml, meaningPlain: meanPlain,
+    words: words, tokens: tokens, rules: rules
+  };
+}
+function jaFromDb(entry, line){
+  var toks = jaSegmentLine(line);
+  var words = jaWordsFromTokens(toks);
+  var suffixMatch = line.match(/([。、．，,.!?！？…]+)$/);
+  var suffix = suffixMatch ? suffixMatch[1] : '';
+  var koPlain = jaStripBrackets(entry.ko) + suffix;
+  var koHtml = jaWithWeakSpans(entry.ko) + jaEsc(suffix);
+  var rules = [];
+  for (var i = 0; i < entry.rules.length; i++) rules.push({ tag: entry.rules[i][0], text: entry.rules[i][1] });
+  var rom = jaJoinTokens(toks, false).romaji;
+  return {
+    raw: line, db: true,
+    koHtml: koHtml, koText: koPlain,
+    romaji: rom, reading: toks.map(function(t){ return t.reading || ''; }).join(' ').replace(/\s+/g, ' ').trim(),
+    meaningHtml: jaEsc(entry.mean), meaningPlain: entry.mean,
+    words: words, tokens: toks, rules: jaDedupeRules(rules)
+  };
+}
+function jaAnalyzeLine(line){
+  var key = jaNormKey(line);
+  if (!key) return null;
+  if (JA_SENT_MAP[key]) return jaFromDb(JA_SENT_MAP[key], line);
+  return jaFromEngine(line);
+}
+function jaAnalyzeText(text){
+  var src = String(text == null ? '' : text);
+  var lines = src.split(/\n+/);
+  var parts = [];
+  for (var i = 0; i < lines.length; i++){
+    var t = lines[i].trim();
+    if (!t) continue;
+    var r = jaAnalyzeLine(t);
+    if (r) parts.push(r);
+  }
+  if (!parts.length) return null;
+  if (parts.length === 1) return parts[0];
+  var koHtmlArr = [], koTextArr = [], meanArr = [], meanPlainArr = [], romajiArr = [], readArr = [];
+  var wordsAll = [], rulesAll = [];
+  for (var p = 0; p < parts.length; p++){
+    koHtmlArr.push(parts[p].koHtml);
+    koTextArr.push(parts[p].koText);
+    meanArr.push(parts[p].meaningHtml);
+    meanPlainArr.push(parts[p].meaningPlain);
+    romajiArr.push(parts[p].romaji);
+    readArr.push(parts[p].reading);
+    wordsAll = wordsAll.concat(parts[p].words);
+    rulesAll = rulesAll.concat(parts[p].rules);
+  }
+  return {
+    raw: src, db: false,
+    koHtml: koHtmlArr.join('<br>'), koText: koTextArr.join('\n'),
+    romaji: romajiArr.join('\n'), reading: readArr.join('\n'),
+    meaningHtml: meanArr.join('<br>'), meaningPlain: meanPlainArr.join(' / '),
+    words: wordsAll, tokens: [], rules: jaDedupeRules(rulesAll)
+  };
+}
+
+
+/* ============ 화면 도우미 ============ */
+var toastEl = document.getElementById("toast");
+var toastTimer = null;
+function toast(msg){
+  if(!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, 2400);
+}
+function esc(s){
+  return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+/* 덩어리 안의 힘 뺀 부분(무성화)을 작게 보여준다. 예: 고자이마[스] */
+function chunkSegHtml(text, segs, weakWhole){
+  if(!segs || !segs.length){
+    var cls = "chunk" + (weakWhole ? " weak-chunk" : "");
+    return '<span class="'+cls+'">'+esc(text)+'</span>';
+  }
+  var out = "", pos = 0;
+  segs.forEach(function(seg){
+    if(seg.start > pos) out += esc(text.slice(pos, seg.start));
+    out += '<span class="weak-chunk">' + esc(text.slice(seg.start, seg.start + seg.len)) + "</span>";
+    pos = seg.start + seg.len;
+  });
+  if(pos < text.length) out += esc(text.slice(pos));
+  return '<span class="chunk">'+out+'</span>';
+}
+/* 자막 끊어 읽기: 덩어리(단어) 경계에서 12글자 안팎이 되면 슬래시(/)를 넣는다 */
+function jaCaptionGroups(a){
+  var chunks = a.connected || [];
+  var groups = [], start = 0, len = 0;
+  for(var i = 0; i < chunks.length; i++){
+    var L = String(chunks[i] || "").length;
+    if(i > start && len + L > 12){
+      groups.push([start, i]);
+      start = i; len = 0;
+    }
+    len += L;
+  }
+  if(chunks.length) groups.push([start, chunks.length]);
+  return groups;
+}
+function captionChunkHtml(a){
+  var chunks = a.connected || [];
+  var weak = a.connectedWeak || [];
+  var segs = a.connectedWeakSegs || [];
+  var groups = jaCaptionGroups(a);
+  var htmlParts = [], textParts = [];
+  groups.forEach(function(g){
+    var hs = [], ts = [];
+    for(var i = g[0]; i < g[1]; i++){
+      hs.push(chunkSegHtml(chunks[i], segs[i], weak[i]));
+      ts.push(chunks[i]);
+    }
+    htmlParts.push(hs.join(" "));
+    textParts.push(ts.join(" "));
+  });
+  return {
+    html: htmlParts.join(' <span class="cap-slash" aria-hidden="true">/</span> '),
+    text: textParts.join(" / ")
+  };
+}
+/* 자막 한 줄 → 화면·저장에 쓰는 형태로 변환 */
+var analyzeCache = {}, analyzeCacheKeys = [];
+function analyze(text){
+  var key = String(text || "");
+  if(analyzeCache[key]) return analyzeCache[key];
+  var res = analyzeCaptions(key);
+  analyzeCache[key] = res;
+  analyzeCacheKeys.push(key);
+  if(analyzeCacheKeys.length > 600) delete analyzeCache[analyzeCacheKeys.shift()];
+  return res;
+}
+function analyzeCaptions(text){
+  var r = null;
+  try { r = jaAnalyzeText(text); } catch(e){ r = null; }
+  var tokens = r ? (r.tokens && r.tokens.length ? r.tokens : jaSegmentLine(text)) : [];
+  if(!tokens.length) tokens = jaSegmentLine(text);
+  var chunks = [], weak = [], segs = [], wordsOf = [];
+  for(var i = 0; i < tokens.length; i++){
+    var tk = tokens[i];
+    if(tk.type === "punct"){
+      var pm = (tk.raw === "、" || tk.raw === "，") ? "," : tk.raw;
+      if(chunks.length) chunks[chunks.length - 1] += pm;
+      else { chunks.push(pm); weak.push(false); segs.push([]); wordsOf.push([]); }
+      continue;
+    }
+    if(tk.type === "other" || tk.type === "unknown"){
+      chunks.push(tk.raw); weak.push(false); segs.push([]); wordsOf.push([]);
+      continue;
+    }
+    if(chunks.length && jaIsGlueToken(tk)){
+      /* 조사·です·ます는 앞 단어에 붙여 쓴다 (토이레와 도코데스카) */
+      var prevLen = chunks[chunks.length - 1].length;
+      var wsegs = tk.weakSegs || [];
+      for(var si = 0; si < wsegs.length; si++) segs[segs.length - 1].push({ start: prevLen + wsegs[si].start, len: wsegs[si].len });
+      chunks[chunks.length - 1] += (tk.ko || tk.raw);
+      wordsOf[wordsOf.length - 1].push(tk.raw);
+      continue;
+    }
+    chunks.push(tk.ko || tk.raw);
+    weak.push(false);
+    segs.push((tk.weakSegs || []).slice());
+    wordsOf.push([tk.raw]);
+  }
+  if(!chunks.length && r && r.koText){ chunks = [r.koText]; weak = [false]; segs = [[]]; wordsOf = [[]]; }
+  var notes = [];
+  if(r && r.rules){
+    for(var k = 0; k < r.rules.length; k++) notes.push({ tag: r.rules[k].tag, cls: "", html: esc(r.rules[k].text) });
+  }
+  return {
+    tokens: tokens.map(function(t){ return t.raw; }),
+    words: wordsOf.map(function(w){ return w.join(" "); }),
+    entries: tokens.map(function(t){ return { syl: String(t.ko || "").split(""), ipa: t.romaji || "", mean: t.mean || "", known: true }; }),
+    connected: chunks, connectedWeak: weak, connectedWeakSegs: segs, connectedWords: wordsOf,
+    notes: notes.slice(0, 6),
+    translation: { text: r ? r.meaningPlain : "", exact: !!(r && r.db) },
+    norm: jaNormKey(text), truncated: false
+  };
+}
+
+/* ============ 유튜브 한글 발음 자막 ============
+   유튜브 링크 → 일본어 자막을 가져와 같은 엔진으로
+   '말하는 소리 그대로' 한글로 바꿔 영상 위 자막 + 동기화 목록으로 보여준다.
+   자막은 공개 자막 API(1순위)와 Piped 공개 인스턴스(예비)로 가져오고,
+   둘 다 실패하면 자막 붙여넣기/파일 올리기로 이어진다. OTT는 DRM 때문에
+   링크로 자막을 꺼낼 수 없어 붙여넣기 방식을 쓴다. */
+var ytUrlInput = document.getElementById("ytUrl");
+var ytStatus = document.getElementById("ytStatus");
+var ytStage = document.getElementById("ytStage");
+var ytTitle = document.getElementById("ytTitle");
+var capList = document.getElementById("capList");
+var capOverlay = document.getElementById("capOverlay");
+var overlayKo = document.getElementById("overlayKo");
+var overlayEn = document.getElementById("overlayEn");
+var ytProgressWrap = document.getElementById("ytProgressWrap");
+var ytProgressBar = document.getElementById("ytProgressBar");
+var prepareOverlay = document.getElementById("prepareOverlay");
+var prepareSpinner = document.getElementById("prepareSpinner");
+var prepareTitle = document.getElementById("prepareTitle");
+var prepareSub = document.getElementById("prepareSub");
+var ytPlayBtn = document.getElementById("ytPlayBtn");
+var ytStopBtn = document.getElementById("ytStopBtn");
+var ytState = {
+  videoId: "", player: null, playerReady: false, apiLoading: false,
+  captions: [], activeIdx: -1, repeat: false, autoScroll: true,
+  showOverlay: true, showEnglish: true, showMeaning: false,
+  syncTimer: null, manualScrollAt: 0, loading: false, fetchCtrl: null,
+  /* 실시간으로 재생하면서 변환하지 않는다. 자막을 다 불러와 변환이
+     끝난 뒤에야 ready가 되고 재생 버튼이 켜진다. */
+  preparing: false, ready: false, wantPlay: false, pendingSeek: null,
+  loadToken: 0, convertToken: 0, meanToken: 0, elapsedTimer: null,
+  capLineEls: [], playerLoadingFor: "", playerError: "", apiPromise: null,
+  playing: false, embedMode: false, nativeFs: false,
+  /* 사용자가 재생을 원하는 상태인지, 마지막 재생 위치, 크게/작게를
+     바꾼 시각. 크게 바꿀 때 영상이 멈춰 버리면 이걸로 이어서 재생한다. */
+  intendedPlaying: false, lastTime: 0, bigToggleAt: 0,
+  lastRebuildAt: 0, playCheckTimer: null, resumeTimer: null,
+  resumeAttempts: 0, playerVideoId: ""
+};
+function setYtStatus(msg, cls){
+  ytStatus.textContent = msg;
+  ytStatus.className = "yt-status" + (cls ? " " + cls : "");
+}
+function updatePlayBtn(){
+  var show = ytState.videoId ? "" : "none";
+  ytPlayBtn.style.display = show;
+  if(ytStopBtn) ytStopBtn.style.display = show;
+  var fullBtn = document.getElementById("ytFullBtn");
+  if(fullBtn) fullBtn.style.display = show;
+  var playLabel = !ytState.ready
+    ? (ytState.preparing ? "준비 중…" : "▶ 재생")
+    : ytState.playing ? "▶ 재생 중" : "▶ 재생";
+  ytPlayBtn.disabled = !ytState.ready;
+  ytPlayBtn.textContent = playLabel;
+  if(ytStopBtn) ytStopBtn.disabled = !ytState.ready;
+}
+function setPlaying(on){
+  ytState.playing = !!on;
+  updatePlayBtn();
+  if(typeof scheduleControlsHide === "function") scheduleControlsHide();
+}
+/* 재생·멈춤 명령은 두 길로 보낸다: 유튜브 플레이어가 열려 있으면 그걸로,
+   임베드로 대체된 상태면 iframe에 직접 명령을 보낸다.
+   (예전에는 임베드 상태에서 재생을 누르면 플레이어를 처음부터 다시
+   만들려고 해서 버튼이 안 먹는 것처럼 보였다.) */
+function playerCommand(func, args){
+  if(ytState.player && ytState.playerReady && ytState.player[func]){
+    try{ ytState.player[func].apply(ytState.player, args || []); return true; }
+    catch(e){ return false; }
+  }
+  if(ytState.embedMode){
+    var frame = document.getElementById("ytPlayer");
+    if(frame && frame.tagName === "IFRAME" && frame.contentWindow){
+      try{
+        frame.contentWindow.postMessage(JSON.stringify(
+          { event: "command", func: func, args: args || [] }),
+          "https://www.youtube-nocookie.com");
+        return true;
+      }catch(e){ return false; }
+    }
+  }
+  return false;
+}
+function playerStateSafe(){
+  if(!ytState.player || !ytState.playerReady) return null;
+  try{ return ytState.player.getPlayerState(); }catch(e){ return null; }
+}
+function playVideoNow(){
+  if(!ytState.ready || !ytState.videoId){
+    toast("자막 준비가 끝난 뒤에 재생할 수 있어요. 조금만 기다려 주세요.");
+    return;
+  }
+  ytState.intendedPlaying = true;
+  ytState.resumeAttempts = 0;
+  /* 전체화면을 오가며 영상이 '대기' 상태로 돌아간 경우, 재생 명령만으로는
+     안 돌아간다. 사용자가 누른 이 순간(터치 동작 안)에 보던 위치에서
+     바로 다시 열어 재생한다. 플레이어를 부수고 새로 만들지는 않는다.
+     새로 만들면 터치 동작이 끊겨 핸드폰이 재생을 막아 버린다. */
+  var st = playerStateSafe();
+  if(st === -1 || st === 5){
+    try{
+      ytState.player.loadVideoById({ videoId: ytState.videoId,
+        startSeconds: Math.max(0, Math.floor(ytState.lastTime || 0)) });
+      ytState.playerVideoId = ytState.videoId;
+      setPlaying(true);
+      schedulePlayWatchdog();
+      return;
+    }catch(e){}
+  }
+  if(st === 0){
+    try{ ytState.player.seekTo(0, true); }catch(e){}
+    ytState.lastTime = 0;
+  }
+  if(playerCommand("playVideo")){
+    setPlaying(true);
+    schedulePlayWatchdog();
+    return;
+  }
+  ytState.wantPlay = true;
+  ensurePlayer(ytState.videoId);
+  if(!ytState.playerReady)
+    toast("영상을 여는 중이에요. 열리면 바로 재생해요.");
+}
+function pauseVideoNow(){
+  ytState.wantPlay = false;
+  ytState.intendedPlaying = false;
+  if(ytState.playCheckTimer){ clearTimeout(ytState.playCheckTimer); ytState.playCheckTimer = null; }
+  if(playerCommand("pauseVideo")){ setPlaying(false); return; }
+  setPlaying(false);
+  if(ytState.ready) toast("멈췄어요. 다시 보려면 ▶ 재생을 눌러 주세요.");
+}
+/* 재생을 눌렀는데도 실제로 안 돌아가면 한 번만 다시 재생을 시도하고,
+   그래도 멈춰 있으면 버튼 글자를 '재생'으로 되돌려 사용자가 직접
+   눌러서(터치 동작으로) 이어 볼 수 있게 한다.
+   예전에는 여기서 플레이어를 부수고 새로 만들었는데, 새로 만든 영상은
+   터치 동작이 끊겨 핸드폰이 재생을 막아 버려서 영원히 멈춘 것처럼
+   보였다. 그래서 플레이어는 절대 부수지 않는다. */
+function schedulePlayWatchdog(){
+  if(ytState.playCheckTimer) clearTimeout(ytState.playCheckTimer);
+  var startTime = ytState.lastTime;
+  ytState.playCheckTimer = setTimeout(function(){
+    ytState.playCheckTimer = null;
+    if(!ytState.intendedPlaying || !ytState.ready || !ytState.videoId) return;
+    if(ytState.embedMode) return;
+    var state = playerStateSafe();
+    var t = null;
+    if(ytState.player && ytState.playerReady){
+      try{ t = ytState.player.getCurrentTime(); }catch(e){}
+    }
+    if(state === 1 || state === 3) return; /* 재생 중이거나 버퍼링 중 */
+    if(t != null && !isNaN(t) && t > startTime + 0.4) return; /* 실제로 진행 중 */
+    if(state === 0){ ytState.intendedPlaying = false; setPlaying(false); return; }
+    playerCommand("playVideo");
+    ytState.playCheckTimer = setTimeout(function(){
+      ytState.playCheckTimer = null;
+      var st2 = playerStateSafe();
+      if(st2 === 1 || st2 === 3){ setPlaying(true); return; }
+      /* 아직 멈춰 있으면 거짓으로 '재생 중'이라 하지 않는다 */
+      ytState.intendedPlaying = false;
+      setPlaying(false);
+    }, 1600);
+  }, 2200);
+}
+/* 크게/작게 바꾼 직후 영상이 멈춰 있으면 한 번만 이어서 재생한다.
+   여러 번 겹쳐 부르면 재생·멈춤이 반복돼 화면이 멈춘 것처럼 보인다. */
+function resumeAfterResize(){
+  if(ytState.resumeTimer) return;
+  if(ytState.resumeAttempts >= 2) return;
+  ytState.resumeTimer = setTimeout(function(){
+    ytState.resumeTimer = null;
+    if(!ytState.intendedPlaying || !ytState.ready) return;
+    var st = playerStateSafe();
+    if(st === 1 || st === 3) return;
+    ytState.resumeAttempts++;
+    if(playerCommand("playVideo")) setPlaying(true);
+  }, 550);
+}
+function setPreparing(title, sub, done, total){
+  ytState.preparing = true;
+  ytState.ready = false;
+  updatePlayBtn();
+  ytProgressWrap.classList.remove("hide");
+  if(total && total > 0){
+    var pct = Math.min(100, Math.round(done / total * 100));
+    ytProgressWrap.classList.remove("indeterminate");
+    ytProgressBar.style.width = pct + "%";
+    ytProgressWrap.setAttribute("aria-valuenow", String(pct));
+  } else {
+    ytProgressWrap.classList.add("indeterminate");
+    ytProgressBar.style.width = "";
+    ytProgressWrap.removeAttribute("aria-valuenow");
+  }
+  if(ytState.videoId){
+    prepareOverlay.classList.remove("hide");
+    prepareSpinner.style.display = "";
+    prepareTitle.textContent = title;
+    prepareSub.textContent = sub;
+  }
+}
+function showPrepareMessage(title, sub){
+  /* 실패·취소처럼 더 기다릴 필요가 없을 때 영상 자리에 남기는 안내 */
+  ytState.preparing = false;
+  ytState.ready = false;
+  setRecCardState("▶ 이 영상으로 다시 보기");
+  updatePlayBtn();
+  ytProgressWrap.classList.add("hide");
+  ytProgressWrap.classList.remove("indeterminate");
+  if(ytState.videoId){
+    prepareOverlay.classList.remove("hide");
+    prepareSpinner.style.display = "none";
+    prepareTitle.textContent = title;
+    prepareSub.textContent = sub;
+  } else {
+    prepareOverlay.classList.add("hide");
+  }
+}
+function setRecCardState(text){
+  var go = document.querySelector(".rec-card.selected .rec-go");
+  if(go) go.textContent = text;
+}
+function setReady(msg){
+  ytState.preparing = false;
+  ytState.ready = true;
+  setRecCardState("✓ 준비 완료 — 이 영상이에요");
+  updatePlayBtn();
+  ytProgressWrap.classList.remove("hide", "indeterminate");
+  ytProgressBar.style.width = "100%";
+  ytProgressWrap.setAttribute("aria-valuenow", "100");
+  prepareOverlay.classList.add("hide");
+  if(msg) setYtStatus(msg, "ok");
+  var token = ytState.loadToken;
+  setTimeout(function(){
+    if(ytState.ready && token === ytState.loadToken)
+      ytProgressWrap.classList.add("hide");
+  }, 900);
+}
+/* 변환 진행 안내는 초당 여러 번 화면을 다시 그리면 그 자체로 버벅인다.
+   퍼센트가 바뀌고 150ms가 지났을 때만, 그리고 마지막에는 꼭 갱신한다. */
+function throttledProgress(fn){
+  var lastPct = -1, lastAt = 0;
+  return function(done, total){
+    var pct = total ? Math.round(done / total * 100) : 100;
+    var now = Date.now();
+    if(done < total && (pct === lastPct || now - lastAt < 150)) return;
+    lastPct = pct;
+    lastAt = now;
+    fn(done, total, pct);
+  };
+}
+function parseYouTubeId(text){
+  var t = String(text || "").trim();
+  if(/^[A-Za-z0-9_-]{11}$/.test(t)) return t;
+  var m = t.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|shorts\/|live\/|embed\/|v\/)|youtu\.be\/|youtube-nocookie\.com\/(?:embed\/|watch\?[^#]*v=))([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : "";
+}
+function isOttLink(text){
+  return /(netflix|disneyplus|tving|wavve|watcha|coupangplay|primevideo|hbomax|max\.com|apple\.com\/.*tv|paramountplus|peacocktv)/i.test(text || "");
+}
+/* 주소 판정: 붙여넣는 즉시 되는 주소/안 되는 주소를 가린다.
+   ① 주소 형태 판정은 여기서 바로 하고, ② 일본어 자막이 있는지는
+   불러올 때 확인한다. 주소가 맞아도 자막이 없으면 안 되는 영상이다. */
+function classifyAddress(text){
+  var t = String(text || "").trim();
+  function verdict(level, title, detail, videoId){
+    return { level: level, title: title, detail: detail, videoId: videoId || "",
+      plain: detail.replace(/<[^>]*>/g, "") };
+  }
+  if(!t) return verdict("idle", "주소를 붙여넣으면 되는 주소인지 바로 가려드려요",
+    "붙여넣는 즉시 ① 주소가 되는 형태인지 먼저 알려드리고, ② 일본어 자막이 있는지는 불러올 때 확인해요.");
+  var videoId = parseYouTubeId(t);
+  if(videoId){
+    if(/\/live\/[A-Za-z0-9_-]{11}/.test(t))
+      return verdict("no", "✕ 지금은 안 되는 주소예요 — 라이브 방송",
+        "방송 중에는 일본어 자막을 가져올 수 없어요. 방송이 끝나고 다시보기로 올라와 <b>자막이 생긴 뒤</b> 그 주소로 다시 해보세요.", videoId);
+    if(/\/shorts\/[A-Za-z0-9_-]{11}/.test(t))
+      return verdict("warn", "△ 될 수도 있는 주소예요 — 유튜브 쇼츠",
+        "주소 형태는 맞아요. 다만 쇼츠는 <b>일본어 자막이 없는 경우가 많아요</b>. ‘불러오기’를 눌러 자막이 있는지 확인해 보세요. 없으면 안 되는 영상이라고 바로 알려드려요.", videoId);
+    var extra = "";
+    if(/[?&]list=/.test(t)) extra += " 재생목록이 섞인 주소라 그중 <b>이 영상 하나만</b> 불러와요.";
+    if(/\s/.test(t)) extra += " 제목이 같이 붙어 있어도 <b>링크만 골라냈어요</b>.";
+    if(/[?&](t|start)=/.test(t)) extra += " 시작 시간 표시는 무시하고 처음부터 자막을 만들어요.";
+    var bare = /^[A-Za-z0-9_-]{11}$/.test(t);
+    return verdict("ok", "✓ 되는 주소예요 — 유튜브 영상" + (bare ? " 번호" : ""),
+      "주소 형태는 맞아요. 이제 ‘불러오기’를 누르면 <b>일본어 자막이 있는지</b> 확인하고, 있으면 한글 발음 자막을 만들어요. 일본어 자막이 없는 영상은 그때 안 된다고 알려드려요." + extra, videoId);
+  }
+  var ottNames = [
+    [/netflix/i, "넷플릭스"], [/disneyplus/i, "디즈니+"], [/tving/i, "티빙"],
+    [/wavve/i, "웨이브"], [/watcha/i, "왓챠"], [/coupangplay/i, "쿠팡플레이"],
+    [/primevideo/i, "프라임 비디오"], [/hbomax|max\.com/i, "맥스"],
+    [/paramountplus/i, "파라마운트+"], [/peacocktv/i, "피콕"], [/apple\.com/i, "애플TV"]
+  ];
+  if(isOttLink(t)){
+    var ottName = "OTT";
+    ottNames.forEach(function(p){ if(p[0].test(t)) ottName = p[1]; });
+    return verdict("no", "✕ 안 되는 주소예요 — " + ottName + " 링크",
+      "OTT는 저작권 보호 때문에 링크만으로 자막을 꺼낼 수 없어요. 대신 아래 칸에 <b>일본어 자막을 붙여넣거나 자막 파일(.srt · .vtt)</b>을 올리면 똑같이 한글 발음 자막으로 바꿔드려요.");
+  }
+  if(/youtube\.com|youtu\.be|youtube-nocookie\.com/i.test(t)){
+    if(/\/clip\//i.test(t))
+      return verdict("no", "✕ 안 되는 주소예요 — 유튜브 클립 주소",
+        "클립 주소로는 원본 영상을 찾을 수 없어요. 클립이 아닌 <b>원본 영상의 주소</b>(watch?… 또는 youtu.be/…)를 복사해 주세요.");
+    if(/playlist|[?&]list=/i.test(t))
+      return verdict("no", "✕ 안 되는 주소예요 — 재생목록만 있는 주소",
+        "재생목록 주소에는 특정 영상이 정해져 있지 않아요. 목록에서 <b>보고 싶은 영상을 열고</b> 그 영상 주소를 복사해 주세요.");
+    if(/\/@|\/channel\/|\/c\/|\/user\//i.test(t))
+      return verdict("no", "✕ 안 되는 주소예요 — 유튜브 채널 주소",
+        "채널 주소로는 자막을 만들 수 없어요. 채널에서 <b>특정 영상을 열고</b> 그 영상 주소를 복사해 주세요.");
+    if(/results\?|search_query/i.test(t))
+      return verdict("no", "✕ 안 되는 주소예요 — 유튜브 검색 결과 주소",
+        "검색 결과 주소에는 특정 영상이 정해져 있지 않아요. <b>보고 싶은 영상을 열고</b> 그 영상 주소를 복사해 주세요.");
+    return verdict("no", "✕ 안 되는 주소예요 — 영상 번호가 빠졌거나 잘린 주소",
+      "유튜브 주소는 맞는데 어떤 영상인지 알 수 없어요. 영상에서 <b>공유 → 링크 복사</b>로 다시 복사해 붙여넣어 주세요.");
+  }
+  var hostMatch = t.match(/(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)/i);
+  if(hostMatch){
+    var host = hostMatch[1].toLowerCase();
+    var siteNames = [
+      [/instagram/, "인스타그램"], [/tiktok/, "틱톡"], [/vimeo/, "비메오"],
+      [/facebook/, "페이스북"], [/twitch/, "트위치"], [/naver/, "네이버"],
+      [/kakao/, "카카오"], [/twitter|x\.com/, "엑스(X)"], [/dailymotion/, "데일리모션"],
+      [/bilibili/, "빌리빌리"]
+    ];
+    var siteName = host;
+    siteNames.forEach(function(p){ if(p[0].test(host)) siteName = p[1]; });
+    return verdict("no", "✕ 안 되는 주소예요 — " + siteName + " 링크",
+      "이 앱은 <b>유튜브 영상 주소만</b> 직접 불러올 수 있어요. 이 영상의 일본어 자막을 복사할 수 있으면 아래 칸에 붙여넣어 주세요.");
+  }
+  if(/[A-Za-z]{2,}/.test(t))
+    return verdict("no", "✕ 주소가 아니에요 — 일본어 문장 같아요",
+      "자막 여러 줄은 <b>아래 붙여넣기 칸</b>에 넣으면 한글 발음 자막으로 바꿔 드려요. 영상 주소라면 https://부터 다시 복사해 주세요.");
+  return verdict("no", "✕ 주소가 아니에요",
+    "유튜브 영상에서 <b>공유 → 링크 복사</b>를 눌러 복사한 주소를 붙여넣어 주세요.");
+}
+var ytVerdict = document.getElementById("ytVerdict");
+var ytVerdictMark = document.getElementById("ytVerdictMark");
+var ytVerdictTitle = document.getElementById("ytVerdictTitle");
+var ytVerdictDetail = document.getElementById("ytVerdictDetail");
+function setVerdict(level, title, detailHtml){
+  ytVerdict.className = "yt-verdict" + (level && level !== "idle" ? " " + level : "");
+  ytVerdictMark.textContent = level === "ok" ? "✓" : level === "warn" ? "△" : level === "no" ? "✕" : "?";
+  ytVerdictTitle.textContent = title;
+  ytVerdictDetail.innerHTML = detailHtml;
+}
+function updateAddressVerdict(){
+  var v = classifyAddress(ytUrlInput.value);
+  setVerdict(v.level, v.title, v.detail);
+  return v;
+}
+ytUrlInput.addEventListener("input", updateAddressVerdict);
+var captionDecoder = document.createElement("textarea");
+function cleanCaptionText(text){
+  /* 자막 한 줄마다 textarea를 새로 만들면 긴 영상에서 화면이 멈춘 것처럼
+     느려진다. 하나를 재사용하고, 비정상적으로 긴 줄은 잘라서 처리한다. */
+  var t = String(text || "").slice(0, 1000);
+  captionDecoder.innerHTML = t.replace(/<[^>]*>/g, " ");
+  t = captionDecoder.value;
+  t = t.replace(/♪+/g, " ")
+       .replace(/\[[^\]]*\]/g, " ")
+       .replace(/【[^】]*】/g, " ")
+       .replace(/[（(][^）)]*[）)]/g, function(m){
+         return /music|applause|laughter|cheering|inaudible|speaking|音楽|拍手|笑い|無音|咳|ため息|歓声|ざわ/i.test(m) ? " " : m;
+       })
+       .replace(/\s+/g, " ").trim();
+  return t;
+}
+function fmtTime(sec){
+  if(sec == null || isNaN(sec)) return "--:--";
+  sec = Math.max(0, Math.floor(sec));
+  var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  function pad(n){ return (n < 10 ? "0" : "") + n; }
+  return (h ? h + ":" + pad(m) : m) + ":" + pad(s);
+}
+function parseTimecode(tc){
+  if(tc == null) return null;
+  var t = String(tc).trim();
+  var m = t.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$/);
+  if(m){
+    var ms = m[4] ? Number((m[4] + "00").slice(0, 3)) / 1000 : 0;
+    return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + ms;
+  }
+  m = t.match(/^([\d.]+)s$/);
+  if(m) return Number(m[1]);
+  m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?$/);
+  if(m && (m[1] || m[2] || m[3]))
+    return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+  return null;
+}
+function jaMergeOverlap(a, b){
+  if(!a || !b) return null;
+  if(a === b) return a;
+  if(a.indexOf(b) >= 0) return a;
+  if(b.indexOf(a) >= 0) return b;
+  var max = Math.min(a.length, b.length - 1, 24);
+  for(var k = max; k >= 3; k--){
+    if(a.slice(a.length - k) === b.slice(0, k)) return a + b.slice(k);
+  }
+  return null;
+}
+function normalizeSegments(raw){
+  var segs = [];
+  (raw || []).slice(0, 4000).forEach(function(s){
+    var text = cleanCaptionText(s.text);
+    if(!text || !/[ぁ-んァ-ヶ一-龯]/.test(text)) return;
+    var start = (s.start == null ? null : Number(s.start));
+    var end = (s.end == null ? null : Number(s.end));
+    if(end == null && start != null && s.duration != null) end = start + Number(s.duration);
+    segs.push({ start: start, end: end, en: text });
+  });
+  segs.sort(function(a, b){ return (a.start || 0) - (b.start || 0); });
+  /* 자동 자막의 롤링 중복 합치기 (일본어는 띄어쓰기가 없어 글자 겹침으로 합친다) */
+  var merged = [];
+  segs.forEach(function(seg){
+    var last = merged[merged.length - 1];
+    if(last && seg.start != null && last.start != null && seg.start - last.start < 12){
+      var m = jaMergeOverlap(last.en, seg.en);
+      if(m != null){
+        last.en = m;
+        if(seg.end != null) last.end = Math.max(last.end || 0, seg.end);
+        return;
+      }
+    }
+    merged.push(seg);
+  });
+  segs = merged;
+  segs.forEach(function(s, i){
+    if(s.start != null && (s.end == null || s.end <= s.start)){
+      var next = segs[i + 1];
+      s.end = next && next.start != null ? next.start : s.start + 3;
+    }
+  });
+  /* 너무 긴 줄은 문장 부호나 글자 수에 맞춰 시간을 나눠 쪼갠다 */
+  var out = [];
+  for(var si = 0; si < segs.length && out.length < 2000; si++){
+    var seg = segs[si];
+    if(seg.en.length <= 34){ out.push(seg); continue; }
+    var pieces = [];
+    var rest = seg.en;
+    while(rest.length > 32){
+      var cut = -1;
+      for(var ci = Math.min(32, rest.length - 1); ci >= 12; ci--){
+        if(/[。！？、]/.test(rest.charAt(ci))){ cut = ci + 1; break; }
+      }
+      if(cut < 0) cut = 24;
+      pieces.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if(rest) pieces.push(rest);
+    var totalChars = 0;
+    pieces.forEach(function(p){ totalChars += p.length; });
+    var pos = 0;
+    for(var pi = 0; pi < pieces.length && out.length < 2000; pi++){
+      var p = pieces[pi];
+      var st = null, en = null;
+      if(seg.start != null && seg.end != null && seg.end > seg.start && totalChars > 0){
+        st = seg.start + (seg.end - seg.start) * (pos / totalChars);
+        en = seg.start + (seg.end - seg.start) * ((pos + p.length) / totalChars);
+      }
+      pos += p.length;
+      out.push({ start: st, end: en, en: p });
+    }
+  }
+  return out;
+}
+function parseSubtitleText(text){
+  /* SRT / WebVTT / TTML / 시간 표시가 붙은 대본 / 그냥 문장 목록.
+     너무 큰 파일·붙여넣기는 앞부분만 처리해 화면이 멈추지 않게 한다. */
+  var t = String(text || "").slice(0, 2000000).replace(/\r\n?/g, "\n").trim();
+  if(!t) return [];
+  if(/<tt[\s>]|<p[\s>][^>]*begin=/i.test(t)) return parseTtml(t);
+  var allLines = t.split("\n");
+  var stamped = [];
+  var stampedLines = 0;
+  var nonEmptyLines = 0;
+  allLines.forEach(function(line){
+    if(line.trim()) nonEmptyLines++;
+    if(stamped.length >= 4000) return;
+    var m = line.trim().match(/^\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?\s+(.+)$/);
+    if(m){
+      stampedLines++;
+      stamped.push({ start: parseTimecode(m[1]), end: null, text: m[2] });
+    }
+  });
+  if(stampedLines >= 2 && stampedLines >= nonEmptyLines * 0.6)
+    return normalizeSegments(stamped);
+  var blocks = t.split(/\n\s*\n/).slice(0, 4000);
+  var segs = [];
+  blocks.forEach(function(block){
+    var lines = block.split("\n").map(function(l){ return l.trim(); }).filter(Boolean);
+    if(!lines.length) return;
+    if(/^WEBVTT/i.test(lines[0])) lines.shift();
+    /* WebVTT 머리말(Kind: captions / Language: en)이 자막 한 줄로
+       섞여 나오지 않게 걷어낸다 */
+    lines = lines.filter(function(l){ return !/^(Kind|Language):/i.test(l); });
+    if(!lines.length) return;
+    if(/^\d+$/.test(lines[0] || "")) lines.shift();
+    var start = null, end = null;
+    var timeIdx = -1;
+    for(var i = 0; i < lines.length; i++){
+      var m = lines[i].match(/([\d:.,]+)\s*-->\s*([\d:.,]+)/);
+      if(m){ start = parseTimecode(m[1]); end = parseTimecode(m[2]); timeIdx = i; break; }
+    }
+    var textLines = timeIdx >= 0 ? lines.slice(timeIdx + 1) : lines;
+    if(textLines.length)
+      segs.push({ start: start, end: end, text: textLines.join(" ") });
+  });
+  if(segs.length && segs.some(function(s){ return s.start != null; }))
+    return normalizeSegments(segs);
+  /* 시간 정보가 없으면 한 줄씩, 긴 줄은 문장 단위로 나눈다 */
+  var plain = [];
+  allLines.forEach(function(line){
+    if(plain.length >= 4000) return;
+    var l = line.trim()
+      .replace(/^\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s*/, "")
+      .replace(/^[A-Z][A-Z .'-]{1,30}:\s*/, "");
+    if(!l || /^WEBVTT/i.test(l)) return;
+    var parts = l.match(/[^。．.!?！？]+[。．.!?！？]+[」』）)]?|[^。．.!?！？]+$/g) || [l];
+    parts.forEach(function(p){ if(p.trim() && plain.length < 4000) plain.push({ start: null, end: null, text: p.trim() }); });
+  });
+  return normalizeSegments(plain);
+}
+function parseTtml(xmlText){
+  try{
+    var doc = new DOMParser().parseFromString(xmlText, "text/xml");
+    var ps = doc.getElementsByTagName("p");
+    var segs = [];
+    for(var i = 0; i < ps.length && i < 4000; i++){
+      var p = ps[i];
+      var start = parseTimecode(p.getAttribute("begin"));
+      var end = parseTimecode(p.getAttribute("end"));
+      if(end == null && start != null && p.getAttribute("dur"))
+        end = start + (parseTimecode(p.getAttribute("dur")) || 0);
+      segs.push({ start: start, end: end, text: p.textContent || "" });
+    }
+    return normalizeSegments(segs);
+  }catch(e){ return []; }
+}
+function fetchTextWithTimeout(url, ms, signal){
+  /* 제한 시간은 응답 본문을 다 읽을 때까지 적용한다. 예전 방식은 헤더만
+     오면 타이머를 꺼서, 본문이 중간에 끊기면 영원히 기다리며 멈춘 것처럼
+     보였다. 사용자가 멈추기를 누르면 signal로 실제 요청도 취소한다. */
+  return new Promise(function(resolve, reject){
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var done = false;
+    function onAbort(){ if(ctrl) ctrl.abort(); }
+    function finish(fn, val){
+      if(done) return;
+      done = true;
+      clearTimeout(timer);
+      if(signal && signal.removeEventListener) signal.removeEventListener("abort", onAbort);
+      fn(val);
+    }
+    var timer = setTimeout(function(){
+      var err = new Error("caption fetch timeout");
+      err.code = "timeout";
+      if(ctrl) ctrl.abort();
+      finish(reject, err);
+    }, ms);
+    if(signal){
+      if(signal.aborted){ onAbort(); }
+      else if(signal.addEventListener) signal.addEventListener("abort", onAbort);
+    }
+    fetch(url, ctrl ? { signal: ctrl.signal } : {}).then(function(res){
+      return res.text().then(function(text){
+        finish(resolve, { ok: res.ok, status: res.status, text: text });
+      });
+    }).catch(function(err){ finish(reject, err); });
+  });
+}
+function fetchJsonWithTimeout(url, ms, signal){
+  return fetchTextWithTimeout(url, ms, signal).then(function(res){
+    var data = null;
+    try{ data = JSON.parse(res.text); }catch(e){ data = null; }
+    return { ok: res.ok, status: res.status, data: data };
+  });
+}
+function captionError(message, code, status){
+  var err = new Error(message || "no captions");
+  if(code) err.code = code;
+  if(status) err.status = status;
+  return err;
+}
+function checkSegments(segments){
+  /* 빈 껍데기 응답을 "되는 영상"으로 착각하지 않게, 실제 일본어 문장이
+     어느 정도 들어 있을 때만 성공으로 친다. */
+  var chars = 0;
+  (segments || []).forEach(function(s){ chars += (s.en || "").length; });
+  if(!segments || segments.length < 2 || chars < 30)
+    throw captionError("empty captions", "empty");
+  return segments;
+}
+/* 길 1: 인비디어스 공개 서버. 자막 목록을 받아 일본어 자막 파일을 직접
+   가져온다. 2026-12-23에 실제로 자막 본문이 오는 것을 확인한 길이다.
+   제목·채널명은 유튜브 oEmbed로 같이 받아온다(자막보다 늦으면 버린다). */
+var INVIDIOUS_HOSTS = ["https://yt.chocolatemoo53.com", "https://inv.nadeko.net"];
+function fetchCaptionsInvidious(videoId, signal, hostIdx){
+  var host = INVIDIOUS_HOSTS[hostIdx || 0];
+  var meta = { title: "", author: "" };
+  var metaDone = fetchJsonWithTimeout(
+    "https://www.youtube.com/oembed?url="
+      + encodeURIComponent("https://www.youtube.com/watch?v=" + videoId) + "&format=json",
+    5000, signal).then(function(res){
+      if(res.ok && res.data){
+        meta.title = res.data.title || "";
+        meta.author = res.data.author_name || "";
+      }
+    }).catch(function(){});
+  return fetchJsonWithTimeout(host + "/api/v1/captions/" + videoId, 12000, signal)
+  .then(function(res){
+    if(!res.ok || !res.data || !res.data.captions)
+      throw captionError("caption list failed", "list_failed", res.status);
+    var tracks = res.data.captions.filter(function(c){
+      return /^ja/i.test(c.languageCode || "");
+    });
+    if(!tracks.length) throw captionError("no japanese captions", "no_captions");
+    /* 사람이 단 자막 먼저, 자동 생성 자막은 뒤로 */
+    tracks.sort(function(a, b){
+      return (/auto/i.test(a.label || "") ? 1 : 0) - (/auto/i.test(b.label || "") ? 1 : 0);
+    });
+    function tryTrack(i, lastErr){
+      if(i >= Math.min(tracks.length, 3))
+        throw lastErr || captionError("caption file failed", "file_failed");
+      var url = host + "/api/v1/captions/" + videoId
+        + "?label=" + encodeURIComponent(tracks[i].label);
+      return fetchTextWithTimeout(url, 12000, signal).then(function(r){
+        if(!r.ok || !/-->/.test(r.text))
+          throw captionError("caption file failed", "file_failed", r.status);
+        var segments = checkSegments(parseSubtitleText(r.text));
+        /* 제목이 아직 안 왔으면 최대 0.8초만 더 기다린다 */
+        return Promise.race([
+          metaDone,
+          new Promise(function(resolve){ setTimeout(resolve, 800); })
+        ]).then(function(){
+          return {
+            title: meta.title, author: meta.author,
+            language: tracks[i].languageCode, segments: segments
+          };
+        });
+      }).catch(function(err){
+        if(err && (err.name === "AbortError" || err.code === "timeout")) throw err;
+        return tryTrack(i + 1, err);
+      });
+    }
+    return tryTrack(0);
+  });
+}
+/* 길 2·3·4: 자막 변환 서버. 요청 서너 번에 한 번꼴로만 성공하는
+   불안정한 서버라(2026-12-23 실측), 한 번 실패했다고 포기하지 않고
+   일본어 자막·자동 자막·재시도를 시간차로 겹쳐 던진다. */
+function fetchCaptionsConverter(videoId, lang, signal){
+  var url = "https://youtubetextconverter.com/api/public/v1/transcript?url="
+    + encodeURIComponent("https://www.youtube.com/watch?v=" + videoId)
+    + "&format=json&lang=" + encodeURIComponent(lang);
+  return fetchJsonWithTimeout(url, 12000, signal).then(function(res){
+    var data = res.data;
+    if(!res.ok || !data || !data.segments || !data.segments.length){
+      throw captionError(
+        (data && data.error && data.error.message)
+          || (data && (data.message || data.error)) || "no captions",
+        data && data.error && data.error.code, res.status);
+    }
+    /* 일본어 자막이 아닌 다른 언어 자막이 오면 틀린 자막이 되므로 받지 않는다 */
+    if(data.language && !/^ja/i.test(data.language))
+      throw captionError("not japanese captions: " + data.language, "wrong_language");
+    return {
+      title: data.title || "", author: data.author || "",
+      language: data.language || lang,
+      segments: checkSegments(normalizeSegments(data.segments))
+    };
+  });
+}
+/* 확인해 둔 자막 보관함. 추천에서 "된다"고 보여준 영상은 자막을 이미
+   받아 둔 상태라, 눌렀을 때 다시 가져오다 실패하는 일이 없다. */
+var captionCache = {};
+function fetchCaptionsRace(videoId, signal){
+  if(captionCache[videoId]) return Promise.resolve(captionCache[videoId]);
+  /* 여러 길로 동시에 던지고 가장 먼저 성공한 것을 쓴다.
+     한 길이 막혀도 다른 길이 오면 되고, 전부 실패하면 길마다
+     왜 실패했는지 모아 돌려준다. */
+  var sources = [
+    { name: "첫 번째 길", delay: 0,
+      run: function(sig){ return fetchCaptionsInvidious(videoId, sig, 0); } },
+    { name: "두 번째 길", delay: 0,
+      run: function(sig){ return fetchCaptionsConverter(videoId, "ja", sig); } },
+    { name: "세 번째 길", delay: 700,
+      run: function(sig){ return fetchCaptionsConverter(videoId, "ja-auto", sig); } },
+    { name: "네 번째 길", delay: 1600,
+      run: function(sig){ return fetchCaptionsInvidious(videoId, sig, 1); } },
+    { name: "다섯 번째 길", delay: 2400,
+      run: function(sig){ return fetchCaptionsConverter(videoId, "ja", sig); } }
+  ];
+  return new Promise(function(resolve, reject){
+    var settled = false;
+    var failures = [];
+    var started = 0, finished = 0;
+    var ctrls = [];
+    var timers = [];
+    function cleanup(){
+      timers.forEach(clearTimeout);
+      ctrls.forEach(function(c){ try{ c.abort(); }catch(e){} });
+      if(signal && signal.removeEventListener)
+        signal.removeEventListener("abort", onOuterAbort);
+    }
+    function onOuterAbort(){
+      if(settled) return;
+      settled = true;
+      cleanup();
+      var err = new Error("aborted");
+      err.name = "AbortError";
+      reject(err);
+    }
+    if(signal){
+      if(signal.aborted){ onOuterAbort(); return; }
+      if(signal.addEventListener) signal.addEventListener("abort", onOuterAbort);
+    }
+    function maybeRejectAll(){
+      if(settled || finished < started || started < sources.length) return;
+      settled = true;
+      cleanup();
+      var err = new Error("all caption sources failed");
+      err.errors = failures;
+      /* 전부 "자막 없음"이면 영상 자체가 안 되는 것이고,
+         하나라도 서버·연결 문제면 다시 하면 될 수 있다. */
+      var allNoCaptions = failures.length && failures.every(function(f){
+        return f.code === "no_captions" || f.code === "wrong_language";
+      });
+      err.code = allNoCaptions ? "no_captions" : "all_sources_failed";
+      reject(err);
+    }
+    sources.forEach(function(src){
+      timers.push(setTimeout(function(){
+        if(settled) return;
+        started++;
+        var ctrl = ("AbortController" in window) ? new AbortController() : null;
+        if(ctrl) ctrls.push(ctrl);
+        var sig = ctrl ? ctrl.signal : signal;
+        src.run(sig).then(function(data){
+          if(settled) return;
+          settled = true;
+          data.source = src.name;
+          captionCache[videoId] = data;
+          cleanup();
+          resolve(data);
+        }).catch(function(err){
+          finished++;
+          if(settled) return;
+          if(err && err.name === "AbortError" && signal && signal.aborted){
+            onOuterAbort();
+            return;
+          }
+          failures.push({
+            source: src.name,
+            code: (err && err.code) || "",
+            status: (err && err.status) || 0,
+            message: (err && err.message) || String(err)
+          });
+          maybeRejectAll();
+        });
+      }, src.delay));
+    });
+  });
+}
+function captionFailureReason(f){
+  if(f.code === "timeout") return "응답이 너무 늦음";
+  if(f.code === "no_captions") return "일본어 자막이 없음";
+  if(f.code === "wrong_language") return "일본어 자막이 아닌 다른 언어 자막만 있음";
+  if(f.code === "empty") return "빈 자막이 옴";
+  if(f.status === 502 || f.code === "video_unavailable")
+    return "유튜브가 이 길로는 영상을 안 내줌(502)";
+  if(f.status === 403) return "막힘(403)";
+  if(f.status === 404) return "자막 파일을 못 찾음(404)";
+  if(f.status === 429) return "요청이 많아 잠깐 막힘(429)";
+  if(f.status) return "서버 오류(" + f.status + ")";
+  if(/failed to fetch|fetch failed|network|load failed/i.test(f.message)) return "연결이 끊김";
+  return "자막을 못 가져옴";
+}
+function captionFailureSummary(errors){
+  return (errors || []).map(function(f){
+    return f.source + ": " + captionFailureReason(f);
+  }).join(" · ");
+}
+/* 스크립트·자막 파일 저장 (.txt / .srt) */
+var dlTxtBtn = document.getElementById("dlTxtBtn");
+var dlSrtBtn = document.getElementById("dlSrtBtn");
+function fmtStamp(sec){
+  if(sec == null || isNaN(sec)) return "";
+  sec = Math.max(0, Math.floor(sec));
+  var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  function pad(n){ return (n < 10 ? "0" : "") + n; }
+  return h ? h + ":" + pad(m) + ":" + pad(s) : pad(m) + ":" + pad(s);
+}
+function fmtSrtTime(sec){
+  if(sec == null || isNaN(sec)) sec = 0;
+  var ms = Math.max(0, Math.round(Number(sec) * 1000));
+  var h = Math.floor(ms / 3600000); ms -= h * 3600000;
+  var m = Math.floor(ms / 60000); ms -= m * 60000;
+  var s = Math.floor(ms / 1000); ms -= s * 1000;
+  function pad(n, w){ n = String(n); while(n.length < (w || 2)) n = "0" + n; return n; }
+  return pad(h) + ":" + pad(m) + ":" + pad(s) + "," + pad(ms, 3);
+}
+function scriptHasTimestamps(){
+  return ytState.captions.some(function(c){ return c.start != null; });
+}
+function scriptFileBase(){
+  if(ytState.videoId) return "ja-pronounce-ko_" + ytState.videoId;
+  var t = String(ytState.title || "").trim();
+  if(t && t !== "붙여넣은 자막" && t !== "자막"){
+    var clean = t.replace(/\.(srt|vtt|txt)$/i, "")
+      .replace(/[^0-9A-Za-z가-힣._-]+/g, "-")
+      .replace(/-+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+    if(clean) return "ja-pronounce-ko_" + clean;
+  }
+  return "ja-pronounce-ko-script";
+}
+function buildScriptTxt(){
+  var blocks = ytState.captions.map(function(c){
+    var en = String(c.en || "").trim();
+    var ko = String(c.ko || "").trim();
+    var head = c.start != null ? "[" + fmtStamp(c.start) + "] " + en : en;
+    return ko && ko !== en ? head + "\n" + ko : head;
+  });
+  return "\uFEFF" + blocks.join("\n\n") + "\n";
+}
+function buildScriptSrt(){
+  var out = [];
+  ytState.captions.forEach(function(c){
+    if(c.start == null) return;
+    var start = Math.max(0, Number(c.start) || 0);
+    var end = (c.end != null && c.end > start) ? Number(c.end) : start + 3;
+    out.push((out.length + 1) + "\n" + fmtSrtTime(start) + " --> " + fmtSrtTime(end) + "\n"
+      + String(c.ko || c.en || "").trim() + "\n" + String(c.en || "").trim());
+  });
+  return "\uFEFF" + out.join("\n\n") + "\n";
+}
+function downloadScriptFile(filename, text, mime){
+  var blob = new Blob([text], { type: mime });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){
+    if(a.parentNode) a.parentNode.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 1500);
+}
+function setDownloadButtons(enabled){
+  var has = !!enabled && ytState.captions.length > 0;
+  dlTxtBtn.disabled = !has;
+  dlSrtBtn.disabled = !(has && scriptHasTimestamps());
+}
+dlTxtBtn.addEventListener("click", function(){
+  if(dlTxtBtn.disabled || !ytState.captions.length) return;
+  downloadScriptFile(scriptFileBase() + ".txt", buildScriptTxt(), "text/plain;charset=utf-8");
+  toast("스크립트 파일을 저장했어요 (.txt)");
+});
+dlSrtBtn.addEventListener("click", function(){
+  if(dlSrtBtn.disabled || !ytState.captions.length) return;
+  downloadScriptFile(scriptFileBase() + ".srt", buildScriptSrt(), "application/x-subrip;charset=utf-8");
+  toast("자막 파일을 저장했어요 (.srt)");
+});
+function renderCaptions(segments, title, author, onProgress, onDone){
+  var token = ++ytState.convertToken;
+  ytState.title = title || "";
+  setDownloadButtons(false);
+  ytState.captions = segments.map(function(s){
+    return {
+      start: s.start, end: s.end, en: s.en,
+      ko: "", koHtml: "", mean: null
+    };
+  });
+  ytState.activeIdx = -1;
+  ytTitle.innerHTML = esc(title || "자막")
+    + (author ? ' <span class="author">· ' + esc(author) + "</span>" : "")
+    + ' <span class="author">· 자막 ' + ytState.captions.length + "줄</span>";
+  document.getElementById("playerWrap").style.display = ytState.videoId ? "" : "none";
+  capList.innerHTML = "";
+  ytState.capLineEls = [];
+  ytStage.classList.add("show");
+  updateOverlay(-1);
+  /* 변환과 목록 그리기를 한 번에 다 하면 긴 영상에서 화면이 멈춘다.
+     한 차례에 최대 40줄, 약 8ms까지만 일하고 나머지는 다음 차례로
+     넘겨서 진행 막대가 계속 움직이고 화면이 응답하게 한다.
+     (예전 조건은 '20줄 미만 또는 12ms 미만'이라 빠른 줄이 몰리면
+     수백 줄을 한 번에 그려 화면이 멈췄다.)
+     한 줄 변환이 실패해도 그 줄만 원문으로 두고 계속 진행한다.
+     실패가 차례 밖으로 새면 준비 화면에서 영원히 멈춘 것처럼 보인다. */
+  var idx = 0;
+  var total = ytState.captions.length;
+  function processChunk(){
+    if(token !== ytState.convertToken) return;
+    var startedAt = Date.now();
+    var chunkStart = idx;
+    var html = "";
+    while(idx < total && idx - chunkStart < 20 && Date.now() - startedAt < 8){
+      var c = ytState.captions[idx];
+      try{
+        var a = analyze(c.en, { skipTranslation: true });
+        var cap = captionChunkHtml(a);
+        c.ko = cap.text;
+        c.koHtml = cap.html;
+      }catch(e){
+        c.ko = c.en;
+        c.koHtml = esc(c.en);
+      }
+      html += '<div class="cap-line' + (idx === ytState.activeIdx ? " active" : "")
+        + '" data-idx="' + idx + '">'
+        + '<button type="button" class="cap-main" data-seek="' + idx + '" aria-label="'
+        + esc(fmtTime(c.start) + "부터 재생: " + c.en) + '">'
+        + '<span class="cap-time">' + esc(fmtTime(c.start)) + "</span>"
+        + '<span class="cap-body"><span class="cap-ko">' + c.koHtml + "</span>"
+        + '<span class="cap-en">' + esc(c.en) + "</span>"
+        + '<span class="cap-mean"></span></span>'
+        + "</button>"
+        + "</div>";
+      idx++;
+    }
+    if(html){
+      capList.insertAdjacentHTML("beforeend", html);
+      var kids = capList.children;
+      for(var i = chunkStart; i < idx; i++)
+        ytState.capLineEls[i] = kids[i];
+    }
+    if(onProgress) onProgress(idx, total);
+    if(idx < total){
+      setTimeout(processChunk, 0);
+      return;
+    }
+    if(ytState.showMeaning) fillMeanings();
+    updateOverlay(ytState.activeIdx);
+    setDownloadButtons(true);
+    if(onDone) onDone();
+  }
+  processChunk();
+}
+capList.addEventListener("click", function(ev){
+  var main = ev.target.closest ? ev.target.closest(".cap-main") : null;
+  if(main) seekToCaption(Number(main.getAttribute("data-seek")), true);
+});
+["wheel", "touchmove", "pointerdown"].forEach(function(type){
+  capList.addEventListener(type, function(){ ytState.manualScrollAt = Date.now(); }, { passive: true });
+});
+function fillMeanings(){
+  var token = ++ytState.meanToken;
+  var idx = 0;
+  var total = ytState.captions.length;
+  function processChunk(){
+    if(token !== ytState.meanToken) return;
+    var startedAt = Date.now();
+    var chunkStart = idx;
+    while(idx < total && idx - chunkStart < 20 && Date.now() - startedAt < 8){
+      var c = ytState.captions[idx];
+      if(c.mean == null){
+        try{ c.mean = analyze(c.en).translation.text; }
+        catch(e){ c.mean = ""; }
+      }
+      var line = ytState.capLineEls[idx];
+      var el = line && line.querySelector(".cap-mean");
+      if(el && !el.textContent) el.textContent = c.mean;
+      idx++;
+    }
+    if(idx < total) setTimeout(processChunk, 0);
+  }
+  processChunk();
+}
+function updateOverlay(idx){
+  var c = ytState.captions[idx];
+  if(!c || !ytState.showOverlay){
+    capOverlay.classList.add("hide");
+    return;
+  }
+  if(c.koHtml) overlayKo.innerHTML = c.koHtml;
+  else overlayKo.textContent = c.ko || "변환 중…";
+  overlayEn.textContent = c.en;
+  overlayEn.classList.toggle("hide", !ytState.showEnglish);
+  capOverlay.classList.toggle("long", (c.ko || "").length > 30 || c.en.length > 30);
+  capOverlay.classList.remove("hide");
+}
+function setActiveCaption(idx, scroll){
+  if(idx === ytState.activeIdx) return;
+  var lines = ytState.capLineEls && ytState.capLineEls.length
+    ? ytState.capLineEls : capList.querySelectorAll(".cap-line");
+  if(lines[ytState.activeIdx]) lines[ytState.activeIdx].classList.remove("active");
+  ytState.activeIdx = idx;
+  if(lines[idx]){
+    lines[idx].classList.add("active");
+    if(scroll && ytState.autoScroll && Date.now() - ytState.manualScrollAt > 6000){
+      /* 줄이 바뀔 때마다 가운데로 부드럽게 스크롤하면 긴 목록에서
+         영상 재생과 겹쳐 화면이 멈춘 것처럼 버벅인다.
+         현재 줄이 목록 밖으로 나갈 때만, 한 번에 바로 이동한다. */
+      var lineTop = lines[idx].offsetTop;
+      var lineBottom = lineTop + lines[idx].offsetHeight;
+      var viewTop = capList.scrollTop;
+      var viewBottom = viewTop + capList.clientHeight;
+      if(lineTop < viewTop || lineBottom > viewBottom){
+        capList.scrollTop = Math.max(0,
+          lineTop - capList.clientHeight / 3);
+      }
+    }
+  }
+  updateOverlay(idx);
+}
+function seekToCaption(idx, play){
+  var c = ytState.captions[idx];
+  if(!c) return;
+  if(!ytState.ready){
+    toast("자막 준비가 끝난 뒤에 재생할 수 있어요. 조금만 기다려 주세요.");
+    return;
+  }
+  setActiveCaption(idx, false);
+  if(c.start == null){
+    toast("시간 정보가 없는 자막이라 그 부분으로 이동할 수는 없어요.");
+    return;
+  }
+  if(playerCommand("seekTo", [Math.max(0, c.start), true])){
+    if(play && playerCommand("playVideo")) setPlaying(true);
+    return;
+  }
+  if(ytState.videoId){
+    if(ytState.playerLoadingFor === ytState.videoId){
+      ytState.pendingSeek = Math.max(0, c.start);
+      ytState.wantPlay = !!play;
+      toast("영상을 여는 중이에요. 열리면 그 부분부터 재생해요.");
+    } else {
+      embedFallback(ytState.videoId, Math.floor(c.start), true);
+    }
+  } else {
+    toast("먼저 유튜브 영상을 불러오면 이 시간으로 이동해요.");
+  }
+}
+/* 유튜브 플레이어 (IFrame API) */
+function loadYouTubeApi(){
+  if(window.YT && window.YT.Player) return Promise.resolve();
+  if(ytState.apiPromise) return ytState.apiPromise;
+  ytState.apiPromise = new Promise(function(resolve, reject){
+    var prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = function(){
+      if(prev) prev();
+      resolve();
+    };
+    var tag = document.createElement("script");
+    tag.src = "https://www.youtube.com/iframe_api";
+    tag.onerror = function(){ ytState.apiPromise = null; reject(new Error("iframe api load failed")); };
+    document.head.appendChild(tag);
+    setTimeout(function(){
+      if(!(window.YT && window.YT.Player)){
+        ytState.apiPromise = null;
+        reject(new Error("iframe api timeout"));
+      }
+    }, 8000);
+  });
+  return ytState.apiPromise;
+}
+function freshPlayerDiv(){
+  var wrap = document.getElementById("playerWrap");
+  var old = document.getElementById("ytPlayer");
+  var div = document.createElement("div");
+  div.id = "ytPlayer";
+  if(old) wrap.replaceChild(div, old);
+  else wrap.insertBefore(div, capOverlay);
+  return div;
+}
+function ensurePlayer(videoId){
+  ytState.videoId = videoId;
+  ytState.playerError = "";
+  if(ytState.player && ytState.playerReady) ytState.embedMode = false;
+  updatePlayBtn();
+  if(ytState.player && ytState.playerReady){
+    /* 이미 같은 영상이 열려 있으면 다시 cue/load 하지 않는다.
+       다시 부르면 보던 위치가 처음으로 돌아가고 재생이 멈춘다. */
+    if(ytState.playerVideoId === videoId && !ytState.wantPlay && ytState.pendingSeek == null){
+      startSync();
+      return Promise.resolve();
+    }
+    try{
+      /* 준비 완료 뒤에도 사용자가 재생을 누르기 전에는 자동 재생하지 않는다 */
+      if(ytState.wantPlay){
+        ytState.wantPlay = false;
+        if(ytState.pendingSeek != null){
+          ytState.player.loadVideoById({ videoId: videoId, startSeconds: ytState.pendingSeek });
+          ytState.pendingSeek = null;
+        } else {
+          ytState.player.loadVideoById(videoId);
+        }
+        ytState.playerVideoId = videoId;
+      } else if(ytState.player.cueVideoById) {
+        ytState.player.cueVideoById(videoId);
+        ytState.playerVideoId = videoId;
+      } else {
+        ytState.player.loadVideoById(videoId);
+        ytState.playerVideoId = videoId;
+        ytState.player.pauseVideo();
+      }
+      startSync();
+      return Promise.resolve();
+    }catch(e){
+      ytState.player = null;
+      ytState.playerReady = false;
+    }
+  }
+  if(ytState.playerLoadingFor === videoId) return Promise.resolve();
+  ytState.playerLoadingFor = videoId;
+  return loadYouTubeApi().then(function(){
+    if(ytState.videoId !== videoId) return;
+    freshPlayerDiv();
+    var created = new YT.Player("ytPlayer", {
+      videoId: videoId,
+      /* fs:0 — 유튜브 안의 전체화면 버튼을 숨긴다. 그걸 누르면 영상만
+         커지고 한글 자막이 가려지며, 돌아올 때 재생이 멈춰 버린다.
+         전체화면은 영상 밖 '⛶ 핸드폰 전체화면' 버튼으로 한다. */
+      playerVars: { rel: 0, playsinline: 1, cc_load_policy: 0, modestbranding: 1, fs: 0 },
+      events: {
+        onReady: function(){
+          if(ytState.player !== created || ytState.videoId !== videoId) return;
+          ytState.playerReady = true;
+          ytState.embedMode = false;
+          ytState.playerLoadingFor = "";
+          startSync();
+          if(ytState.pendingSeek != null){
+            try{ created.seekTo(ytState.pendingSeek, true); }catch(e){}
+            ytState.pendingSeek = null;
+          }
+          if(ytState.wantPlay){
+            ytState.wantPlay = false;
+            try{ created.playVideo(); }catch(e){}
+            schedulePlayWatchdog();
+          }
+        },
+        onStateChange: function(ev){
+          startSync();
+          if(!ev) return;
+          if(ev.data === 1){ ytState.intendedPlaying = true; ytState.resumeAttempts = 0; setPlaying(true); }
+          else if(ev.data === 2){
+            setPlaying(false);
+            if(ytState.intendedPlaying && Date.now() - ytState.bigToggleAt < 5000){
+              /* 크게/작게 바꾸다가 멈춘 것이면 사용자가 멈춘 게 아니니 이어 재생 */
+              resumeAfterResize();
+            } else {
+              ytState.intendedPlaying = false;
+            }
+          }
+          else if(ev.data === 0){ ytState.intendedPlaying = false; setPlaying(false); }
+        },
+        onError: function(ev){
+          if(ytState.player !== created) return;
+          ytState.playerReady = false;
+          ytState.playerLoadingFor = "";
+          ytState.playerError = (ev && (ev.data === 101 || ev.data === 150))
+            ? "이 영상은 앱 안에서 재생이 막혀 있어요. 자막 목록은 볼 수 있고, 영상은 유튜브에서 열어 보세요."
+            : "영상을 재생하지 못했어요. 자막 목록은 볼 수 있어요.";
+          if(!ytState.loading && ytState.ready) setYtStatus(ytState.playerError, "err");
+        }
+      }
+    });
+    ytState.player = created;
+    ytState.playerVideoId = videoId;
+    /* 플레이어가 끝내 열리지 않으면 멈춘 것처럼 두지 않고 임베드로 바꾼다 */
+    setTimeout(function(){
+      if(ytState.player === created && !ytState.playerReady && ytState.videoId === videoId){
+        var autoplay = ytState.wantPlay;
+        var startSec = ytState.pendingSeek || 0;
+        ytState.wantPlay = false;
+        ytState.pendingSeek = null;
+        embedFallback(videoId, Math.floor(startSec), autoplay);
+      }
+    }, 12000);
+  }).catch(function(){
+    ytState.playerLoadingFor = "";
+    if(ytState.videoId === videoId){
+      var autoplay = ytState.wantPlay;
+      var startSec = ytState.pendingSeek || 0;
+      ytState.wantPlay = false;
+      ytState.pendingSeek = null;
+      embedFallback(videoId, Math.floor(startSec), autoplay);
+    }
+  });
+}
+function embedFallback(videoId, startSec, autoplay){
+  ytState.player = null;
+  ytState.playerVideoId = "";
+  ytState.playerReady = false;
+  ytState.embedMode = true;
+  ytState.playerLoadingFor = "";
+  var wrap = document.getElementById("playerWrap");
+  var old = document.getElementById("ytPlayer");
+  var frame = document.createElement("iframe");
+  frame.id = "ytPlayer";
+  frame.src = "https://www.youtube-nocookie.com/embed/" + videoId
+    + "?rel=0&playsinline=1&fs=0&enablejsapi=1&start=" + (startSec || 0) + (autoplay ? "&autoplay=1" : "");
+  frame.allow = "accelerometer; autoplay; encrypted-media; picture-in-picture";
+  frame.allowFullscreen = false;
+  frame.title = "유튜브 영상";
+  if(old) wrap.replaceChild(frame, old);
+  else wrap.insertBefore(frame, capOverlay);
+  setPlaying(!!autoplay);
+}
+function startSync(){
+  if(ytState.syncTimer) return;
+  ytState.syncTimer = setInterval(syncCaptions, 500);
+}
+function syncCaptions(){
+  if(document.hidden) return;
+  if(!ytState.ready || !ytState.player || !ytState.playerReady || !ytState.captions.length) return;
+  var t;
+  try{ t = ytState.player.getCurrentTime(); }catch(e){ return; }
+  if(t == null || isNaN(t)) return;
+  ytState.lastTime = t;
+  var caps = ytState.captions;
+  if(caps[0].start == null) return;
+  var lo = 0, hi = caps.length - 1, idx = -1;
+  while(lo <= hi){
+    var mid = (lo + hi) >> 1;
+    if(caps[mid].start <= t){ idx = mid; lo = mid + 1; }
+    else hi = mid - 1;
+  }
+  if(idx >= 0 && caps[idx].end != null && ytState.repeat &&
+     caps[idx].end - caps[idx].start >= 1.2 && t >= caps[idx].end - 0.05){
+    var state = null;
+    try{ state = ytState.player.getPlayerState(); }catch(e){}
+    if(state === 1 || state == null){
+      try{ ytState.player.seekTo(Math.max(0, caps[idx].start), true); }catch(e){}
+      return;
+    }
+  }
+  if(idx >= 0 && caps[idx].end != null && t > caps[idx].end + 4) idx = -1;
+  /* 크게 보는 중에는 자막 목록이 화면에 없으니 스크롤·높이 계산을 하지 않는다.
+     긴 목록 높이를 줄마다 다시 재면 영상 재생이 버벅이며 멈춘 것처럼 보인다. */
+  setActiveCaption(idx, !(typeof isBigScreen === "function" && isBigScreen()));
+}
+function cancelYouTubeLoad(){
+  ytState.loadToken++;
+  ytState.convertToken++;
+  ytState.meanToken++;
+  ytState.loading = false;
+  ytState.preparing = false;
+  ytState.ready = false;
+  ytState.wantPlay = false;
+  ytState.pendingSeek = null;
+  ytState.playing = false;
+  ytState.intendedPlaying = false;
+  if(ytState.fetchCtrl){
+    try{ ytState.fetchCtrl.abort(); }catch(e){}
+    ytState.fetchCtrl = null;
+  }
+  if(ytState.elapsedTimer){ clearInterval(ytState.elapsedTimer); ytState.elapsedTimer = null; }
+  ytProgressWrap.classList.add("hide");
+  ytProgressWrap.classList.remove("indeterminate");
+  updatePlayBtn();
+  var loadBtn = document.getElementById("ytLoadBtn");
+  loadBtn.disabled = false;
+  loadBtn.textContent = "한글 발음 자막으로 불러오기";
+}
+function classifyCaptionError(err){
+  /* 불러온 뒤의 실패도 가른다: 영상 자체가 안 되는 경우와,
+     서버·연결 문제라 다시 하면 될 수 있는 경우를 나눠 알려준다.
+     여러 길로 동시에 시도했으니, 길마다 왜 실패했는지도 같이 보여준다. */
+  var code = err && err.code ? String(err.code) : "";
+  var msg = err && err.message ? String(err.message) : "";
+  if(err && err.errors && err.errors.length){
+    var reasons = captionFailureSummary(err.errors);
+    if(code === "no_captions")
+      return { level: "no", title: "✕ 안 되는 영상이에요 — 일본어 자막이 없어요",
+        detail: "여러 길로 확인했는데 일본어 자막이 없어요. (" + esc(reasons) + ") 일본어 자막(자동 생성 포함)이 있는 영상으로 해보세요. 자막이 보이면 유튜브에서 ‘스크립트 표시’로 복사해 아래 칸에 붙여넣으면 변환해 드려요." };
+    return { level: "warn", title: "△ 지금은 자막이 안 와요 — 길마다 이유가 달라요",
+      detail: "여러 길로 동시에 시도했는데 전부 막혔어요. <b>" + esc(reasons) + "</b>. 영상 자체 문제라기보다 자막을 가져오는 길들이 지금 막힌 상태예요. <b>‘불러오기’를 다시 눌러</b> 보시거나, 아래 <b>되는 영상 추천</b>에서 지금 확인된 영상을 골라 보세요. 급하면 유튜브에서 ‘스크립트 표시’로 일본어 자막을 복사해 아래 칸에 붙여넣어 주세요." };
+  }
+  if(code === "timeout")
+    return { level: "warn", title: "△ 영상 탓이 아니에요 — 자막 서버가 늦어요",
+      detail: "자막을 가져오는 서버가 응답하지 않았어요. <b>‘불러오기’를 다시 눌러</b> 보세요. 계속 늦으면 잠시 뒤에 해보거나, 유튜브에서 ‘스크립트 표시’로 일본어 자막을 복사해 아래 칸에 붙여넣어 주세요." };
+  if(code === "wrong_language")
+    return { level: "no", title: "✕ 안 되는 영상이에요 — 일본어 자막이 없어요",
+      detail: "이 영상에는 일본어 자막이 아니라 <b>다른 언어 자막만</b> 있어요. 일본어 자막(자동 생성 포함)이 있는 영상으로 해보세요." };
+  if(code === "no_captions" || /no caption|no transcript|captions? (are )?(not|unavailable|disabled)|not available|unavailable|private|deleted|removed/i.test(msg))
+    return { level: "no", title: "✕ 안 되는 영상이에요 — 일본어 자막을 가져올 수 없어요",
+      detail: "일본어 자막이 없거나, 자막이 꺼져 있거나, 비공개·삭제된 영상일 수 있어요. 유튜브에서 <b>자막 버튼(CC)이 있는지</b> 확인해 보세요. 자막이 보이면 ‘스크립트 표시’로 복사해 아래 칸에 붙여넣으면 변환해 드려요." };
+  if(/failed to fetch|network|load failed|fetch/i.test(msg))
+    return { level: "warn", title: "△ 영상 탓인지 아직 몰라요 — 연결이 끊겼어요",
+      detail: "자막 서버와 연결이 끊겼어요. 인터넷 연결을 확인하고 <b>‘불러오기’를 다시 눌러</b> 보세요." };
+  return { level: "warn", title: "△ 확인이 안 됐어요 — 자막을 가져오지 못했어요",
+    detail: "이 영상이 안 되는 건지, 서버가 잠깐 막힌 건지 가려지지 않았어요. <b>한 번 더 눌러</b> 보시고, 그래도 안 되면 유튜브에서 ‘스크립트 표시’로 일본어 자막을 복사해 아래 칸에 붙여넣어 주세요." };
+}
+function loadYouTube(urlText){
+  var verdict = classifyAddress(urlText);
+  setVerdict(verdict.level, verdict.title, verdict.detail);
+  var videoId = verdict.videoId;
+  if(!videoId || verdict.level === "no"){
+    setYtStatus(verdict.title + ". " + verdict.plain, "err");
+    if(isOttLink(urlText)) document.getElementById("pasteText").focus();
+    return;
+  }
+  cancelYouTubeLoad();
+  /* 영상을 보기 시작하면 추천 확인은 멈춘다. 길들이 서로 겹쳐
+     막히는 일을 줄이고, 이미 확인된 추천은 그대로 남는다. */
+  if(typeof cancelRecVerify === "function") cancelRecVerify();
+  var token = ++ytState.loadToken;
+  ytState.loading = true;
+  ytState.videoId = videoId;
+  ytState.fetchCtrl = ("AbortController" in window) ? new AbortController() : null;
+  var signal = ytState.fetchCtrl ? ytState.fetchCtrl.signal : null;
+  var loadBtn = document.getElementById("ytLoadBtn");
+  loadBtn.disabled = false;
+  loadBtn.textContent = "준비 중… 눌러서 멈추기";
+  var startedAt = Date.now();
+  var phase = "fetch";
+  function elapsedText(){
+    var sec = Math.round((Date.now() - startedAt) / 1000);
+    return sec >= 1 ? " (" + sec + "초째 기다리는 중)" : "";
+  }
+  /* 영상은 자막 준비가 끝날 때까지 띄우지 않는다. 먼저 자막을 다 만들고,
+     준비 완료를 알린 뒤에야 재생 버튼이 켜진다. */
+  ytStage.classList.add("show");
+  document.getElementById("playerWrap").style.display = "";
+  capList.innerHTML = "";
+  ytState.capLineEls = [];
+  ytState.captions = [];
+  setDownloadButtons(false);
+  ytState.activeIdx = -1;
+  ytState.player = null;
+  ytState.playerVideoId = "";
+  ytState.playerReady = false;
+  ytState.embedMode = false;
+  ytState.playing = false;
+  ytState.intendedPlaying = false;
+  ytState.lastTime = 0;
+  ytState.playerLoadingFor = "";
+  freshPlayerDiv();
+  ytTitle.textContent = "자막을 준비하고 있어요…";
+  updateOverlay(-1);
+  var alreadyCached = !!captionCache[videoId];
+  setPreparing("자막을 준비하고 있어요. 기다려 주세요",
+    alreadyCached
+      ? "추천에서 확인해 둔 자막이 이미 있어요. 바로 한글 발음 자막으로 바꾸는 중이에요."
+      : "일본어 자막을 여러 길로 동시에 가져오는 중이에요. 가장 먼저 오는 걸 써요. 이 화면을 켜 두고 기다려 주세요. 준비가 끝나면 재생 버튼이 켜져요.",
+    0, 0);
+  setYtStatus(alreadyCached
+    ? "✓ 추천에서 자막이 오는 것을 이미 확인한 영상이에요. 한글 발음 자막으로 바꾸는 중이에요."
+    : (verdict.level === "warn"
+      ? "△ 주소는 맞지만 자막이 있을지 몰라요. 여러 길로 동시에 일본어 자막을 가져오는 중이에요. 가장 먼저 오는 걸 써요."
+      : "✓ 주소는 되는 주소예요. 여러 길로 동시에 일본어 자막을 가져오는 중이에요. 가장 먼저 오는 걸 써요."));
+  ytState.elapsedTimer = setInterval(function(){
+    if(token !== ytState.loadToken || phase !== "fetch") return;
+    var sec = Math.round((Date.now() - startedAt) / 1000);
+    if(sec >= 4){
+      setYtStatus("자막을 준비하고 있어요. 기다려 주세요. 여러 길로 동시에 가져오는 중이에요" + elapsedText() + ". 멈추려면 ‘준비 중… 눌러서 멈추기’ 버튼을 누르세요.");
+      prepareSub.textContent = "여러 길로 동시에 일본어 자막을 가져오는 중이에요" + elapsedText() + ". 가장 먼저 오는 걸 써요. 이 화면을 켜 두고 기다려 주세요.";
+    }
+  }, 1000);
+  fetchCaptionsRace(videoId, signal).then(function(data){
+    if(token !== ytState.loadToken) return;
+    phase = "convert";
+    if(ytState.elapsedTimer){ clearInterval(ytState.elapsedTimer); ytState.elapsedTimer = null; }
+    var total = data.segments.length;
+    setPreparing("한글 발음 자막으로 바꾸고 있어요. 기다려 주세요",
+      "자막 " + total + "줄을 바꾸는 중이에요. 다 끝나면 준비 완료라고 알려드리고 재생 버튼이 켜져요.",
+      0, total);
+    setYtStatus("일본어 자막 " + total + "줄을 가져왔어요. 한글 발음 자막으로 바꾸고 있어요. 기다려 주세요.");
+    renderCaptions(data.segments, data.title, data.author,
+      throttledProgress(function(done, totalLines, pct){
+        if(token !== ytState.loadToken) return;
+        setPreparing("한글 발음 자막으로 바꾸고 있어요. 기다려 주세요",
+          done + "/" + totalLines + "줄 변환했어요 (" + pct + "%). 다 끝나면 준비 완료라고 알려드리고 재생 버튼이 켜져요.",
+          done, totalLines);
+        if(done < totalLines)
+          setYtStatus("한글 발음 자막으로 바꾸고 있어요. 기다려 주세요. " + done + "/" + totalLines + "줄 (" + pct + "%)");
+      }),
+      function(){
+        if(token !== ytState.loadToken) return;
+        ytState.loading = false;
+        ytState.fetchCtrl = null;
+        loadBtn.textContent = "한글 발음 자막으로 불러오기";
+        ensurePlayer(videoId);
+        var msg = "✓ 되는 영상이었어요. 준비 완료! 한글 발음 자막 " + total + "줄을 다 만들었어요. 이제 ▶ 재생 버튼을 눌러 보세요.";
+        setVerdict("ok", "✓ 되는 영상이에요 — 일본어 자막 확인 완료",
+          "일본어 자막 " + total + "줄을 가져와 한글 발음 자막으로 다 바꿨어요. 이제 ▶ 재생 버튼을 눌러 보세요.");
+        if(ytState.playerError) msg += " " + ytState.playerError;
+        setReady(msg);
+        toast("준비 완료! 이제 재생할 수 있어요.");
+      });
+  }).catch(function(err){
+    if(token !== ytState.loadToken) return;
+    ytState.loading = false;
+    ytState.fetchCtrl = null;
+    if(ytState.elapsedTimer){ clearInterval(ytState.elapsedTimer); ytState.elapsedTimer = null; }
+    loadBtn.textContent = "한글 발음 자막으로 불러오기";
+    ytTitle.textContent = "";
+    var fail = classifyCaptionError(err);
+    setVerdict(fail.level, fail.title, fail.detail);
+    showPrepareMessage(fail.title, fail.detail.replace(/<[^>]*>/g, ""));
+    setYtStatus(fail.title + ". " + fail.detail.replace(/<[^>]*>/g, ""), "err");
+  });
+}
+document.getElementById("ytForm").addEventListener("submit", function(ev){
+  ev.preventDefault();
+  if(ytState.loading){
+    cancelYouTubeLoad();
+    showPrepareMessage("불러오기를 멈췄어요",
+      "다시 보려면 유튜브 주소를 넣고 ‘한글 발음 자막으로 불러오기’를 눌러 주세요.");
+    setYtStatus("불러오기를 멈췄어요. 다시 눌러 보세요.");
+    return;
+  }
+  loadYouTube(ytUrlInput.value);
+});
+document.getElementById("ytExampleBtn").addEventListener("click", function(){
+  ytUrlInput.value = "https://www.youtube.com/watch?v=h62dcnFgoKw";
+  loadYouTube(ytUrlInput.value);
+});
+/* 되는 영상 추천: 후보를 넉넉히 두고, 열 때마다 후보 영상의 자막이
+   실제로 오는지 먼저 확인해서 되는 것만 보여준다. 안 되는 영상은
+   목록에서 빼고 다음 후보로 교체한다. 확인된 영상은 자막을 이미
+   받아 둔 상태(captionCache)라 눌렀을 때 다시 실패하지 않는다. */
+var REC_CANDIDATES = [
+  { id: "h62dcnFgoKw", cat: "talk", first: true, catLabel: "강연 · TEDxTokyo", dur: "약 12분",
+    title: "휴먼 인사이트 — キョン・ラー",
+    en: "TEDxTokyo - キョン・ラー - Human Insight - [日本語]",
+    why: "또박또박 말하는 일본어 강연이에요. 처음 보기 좋아요." },
+  { id: "x8VYWazR5mE", cat: "short", first: true, catLabel: "노래", dur: "약 4분 36초",
+    title: "YOASOBI「夜に駆ける」",
+    en: "YOASOBI「夜に駆ける」Official Music Video",
+    why: "가사 자막으로 따라 부르기 좋아요." },
+  { id: "1_3GWN_W54o", cat: "easy", first: true, catLabel: "짧은 강연 · TEDxTokyo", dur: "약 8분 34초",
+    title: "에도의 지혜 — アズビー・ブラウン",
+    en: "TEDxTokyo - アズビー・ブラウン - 05/15/10 - (日本語)",
+    why: "짧고 또렷하게 말해요. 처음 강연으로 딱 좋아요." },
+  { id: "rmhVPuxieBA", cat: "easy", catLabel: "짧은 강연 · TEDxTokyo", dur: "약 12분",
+    title: "스마일 레볼루션 — 加藤登紀子",
+    en: "A Smile Revolution - [日本語]: Tokiko Kato at TEDxTokyo",
+    why: "천천히, 감정을 담아 말해요." },
+  { id: "i5z6ffIWxLE", cat: "easy", catLabel: "짧은 강연 · TEDxTokyo", dur: "약 10분",
+    title: "지구 교향곡 — 龍村仁",
+    en: "TEDxTokyo - 龍村仁 - [日本語]",
+    why: "이야기를 들려주듯 말하는 강연이에요." },
+  { id: "A4VZPeCohd8", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 13분 44초",
+    title: "우머노믹스 — キャシー松井",
+    en: "TEDxTokyo - キャシー松井 - Womenomics - [日本語]",
+    why: "일본어 자막이 붙은 강연이에요." },
+  { id: "xwG-yocAlHI", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "로봇 슈트 HAL — 山海嘉之",
+    en: "TEDxTokyo - 山海嘉之 - [日本語]",
+    why: "로봇 이야기라 단어가 또렷해요." },
+  { id: "xka0qk8SZFA", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "자동차 디자인의 미래 — 奥山清行",
+    en: "TEDxTokyo - 奥山清行 - [日本語]",
+    why: "천천히 설명하는 강연이에요." },
+  { id: "H7JHuEgHPN8", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "우주의 96%는 수수께끼 — 村山斉",
+    en: "TEDxTokyo - 村山斉 - [日本語]",
+    why: "과학 이야기를 쉽게 풀어 말해요." },
+  { id: "qJYHSvkbNIg", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "사회적 기업가정신 — ハンス・レイツ",
+    en: "TEDxTokyo - ハンス・レイツ - [日本語]",
+    why: "또렷한 발음의 강연이에요." },
+  { id: "WXoCxrKkqDk", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "뉴욕에서 온 웃음 — 神田瀧夢",
+    en: "TEDxTokyo - 神田瀧夢 - [日本語]",
+    why: "웃음이 많아 지루하지 않아요." },
+  { id: "AR-XXvuSXFs", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "인권과 난민 — 土井香苗",
+    en: "TEDxTokyo - 土井香苗 - [日本語]",
+    why: "차분하게 또박또박 말해요." },
+  { id: "e5xAn9a0WrE", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "기술 마술 — マルコ・テンペスト",
+    en: "TEDxTokyo - マルコ・テンペスト - [日本語]",
+    why: "재미있는 강연이에요." },
+  { id: "eONkG8fhrf8", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "꿈을 쫓는 만화가 — マッテオ・チェッカリーニ",
+    en: "TEDxTokyo - マッテオ・チェッカリーニ - [日本語]",
+    why: "자기 이야기를 들려줘요." },
+  { id: "5CcA-ucHKQg", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "뇌과학과 과학의 즐거움 — 茂木健一郎",
+    en: "TEDxTokyo - 茂木健一郎 - [日本語]",
+    why: "뇌과학 이야기를 흥미롭게 풀어요." },
+  { id: "O3CnWavAWzc", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "일본 화장실의 비밀 — 川口盛之助",
+    en: "TEDxTokyo - 川口盛之助 - [日本語]",
+    why: "재미있는 이야기로 듣기 연습에 좋아요." },
+  { id: "iRGhdgEXyRc", cat: "talk", catLabel: "강연 · TEDxTokyo", dur: "약 10분",
+    title: "TEDx란 무엇인가 — ララ・スタイン",
+    en: "TEDxTokyo - ララ・スタイン - [日本語]",
+    why: "짧고 설명이 또렷한 강연이에요." },
+  { id: "SX_ViT4Ra7k", cat: "short", catLabel: "노래", dur: "약 4분 16초",
+    title: "米津玄師「Lemon」",
+    en: "米津玄師 - Lemon Official Video",
+    why: "가사 자막이 있어요. 천천히 따라 부르기 좋아요." },
+  { id: "0xSiBpUdW4E", cat: "short", catLabel: "노래", dur: "약 5분 22초",
+    title: "あいみょん「マリーゴールド」",
+    en: "あいみょん - マリーゴールド【OFFICIAL MUSIC VIDEO】",
+    why: "가사가 또렷하고 자막이 잘 맞아요." },
+  { id: "TQ8WlA2GXbk", cat: "short", catLabel: "노래", dur: "약 5분 36초",
+    title: "Official髭男dism「Pretender」",
+    en: "Official髭男dism - Pretender［Official Video］",
+    why: "인기곡이라 가사 자막이 풍부해요." }
+];
+var recGrid = document.getElementById("recGrid");
+var recStatus = document.getElementById("recStatus");
+var recEmpty = document.getElementById("recEmpty");
+var recEmptyReasons = document.getElementById("recEmptyReasons");
+var recRefreshBtn = document.getElementById("recRefreshBtn");
+var recFilterEmpty = document.getElementById("recFilterEmpty");
+var REC_TARGET = 10; /* 이만큼 되는 영상을 모으면 확인을 멈춘다 */
+var recVerify = { token: 0, ctrl: null, running: false, filter: "all" };
+function recCardHtml(v, order){
+  return '<button type="button" class="rec-card" data-rec-id="' + v.id + '"'
+    + ' data-rec-cat="' + v.cat + '"' + (v.first ? ' data-rec-first="1"' : "")
+    + ' data-rec-order="' + order + '"'
+    + ' aria-label="추천 영상 보기: ' + esc(v.title) + ', ' + esc(v.dur) + ', 자막 확인됨">'
+    + '<img class="rec-thumb" src="https://i.ytimg.com/vi/' + v.id + '/hqdefault.jpg" alt="" loading="lazy" onerror="this.style.display=\'none\'" />'
+    + '<span class="rec-body">'
+    + '<span class="rec-badges">'
+    + (v.first ? '<span class="rec-badge first">처음이면 이거</span>' : "")
+    + '<span class="rec-badge">' + esc(v.catLabel) + '</span>'
+    + '<span class="rec-badge">' + esc(v.dur) + '</span>'
+    + '<span class="rec-badge live">✓ 지금 자막 확인됨</span>'
+    + '</span>'
+    + '<span class="rec-title">' + esc(v.title) + '</span>'
+    + '<span class="rec-en" lang="en">' + esc(v.en) + '</span>'
+    + '<span class="rec-why">' + esc(v.why) + '</span>'
+    + '<span class="rec-go">▶ 바로 보기 · 자막 이미 받아 둠</span>'
+    + '</span></button>';
+}
+function applyRecFilter(){
+  if(!recGrid) return;
+  var visible = 0;
+  recGrid.querySelectorAll(".rec-card").forEach(function(card){
+    var f = recVerify.filter;
+    var show = f === "all"
+      || (f === "first" ? card.getAttribute("data-rec-first") === "1"
+                        : card.getAttribute("data-rec-cat") === f);
+    card.classList.toggle("hide", !show);
+    if(show) visible++;
+  });
+  if(recFilterEmpty)
+    recFilterEmpty.classList.toggle("show",
+      visible === 0 && recGrid.children.length > 0 && !recVerify.running);
+}
+function insertRecCard(v, order){
+  var wrap = document.createElement("div");
+  wrap.innerHTML = recCardHtml(v, order);
+  var card = wrap.firstChild;
+  var cards = recGrid.querySelectorAll(".rec-card");
+  var before = null;
+  for(var i = 0; i < cards.length; i++){
+    if(Number(cards[i].getAttribute("data-rec-order")) > order){ before = cards[i]; break; }
+  }
+  if(before) recGrid.insertBefore(card, before);
+  else recGrid.appendChild(card);
+  applyRecFilter();
+}
+function cancelRecVerify(){
+  if(!recVerify.running) return;
+  recVerify.token++;
+  recVerify.running = false;
+  if(recVerify.ctrl){
+    try{ recVerify.ctrl.abort(); }catch(e){}
+    recVerify.ctrl = null;
+  }
+  if(recRefreshBtn){
+    recRefreshBtn.disabled = false;
+    recRefreshBtn.textContent = "↻ 되는 영상 다시 찾기";
+  }
+  applyRecFilter();
+}
+function verifyRecommendations(){
+  if(!recGrid) return;
+  cancelRecVerify();
+  var token = ++recVerify.token;
+  recVerify.running = true;
+  recVerify.ctrl = ("AbortController" in window) ? new AbortController() : null;
+  var signal = recVerify.ctrl ? recVerify.ctrl.signal : null;
+  recGrid.innerHTML = "";
+  if(recEmpty) recEmpty.classList.remove("show");
+  if(recFilterEmpty) recFilterEmpty.classList.remove("show");
+  if(recRefreshBtn){
+    recRefreshBtn.disabled = true;
+    recRefreshBtn.textContent = "되는 영상 찾는 중…";
+  }
+  var queue = REC_CANDIDATES.map(function(v, i){ return { v: v, order: i }; });
+  var checked = 0, okCount = 0, failCount = 0, inFlight = 0;
+  var failureReasons = [];
+  function statusText(){
+    if(!recStatus) return;
+    if(recVerify.running){
+      recStatus.innerHTML = "되는 영상 찾는 중… 후보 " + checked + "개 확인, "
+        + "<span class=\"ok\">되는 영상 " + okCount + "개</span>"
+        + (failCount ? ", 안 되는 영상 " + failCount + "개는 뺐어요" : "")
+        + ". 확인된 것만 아래에 보여드려요.";
+    }
+  }
+  function finish(){
+    if(token !== recVerify.token) return;
+    recVerify.running = false;
+    recVerify.ctrl = null;
+    if(recRefreshBtn){
+      recRefreshBtn.disabled = false;
+      recRefreshBtn.textContent = "↻ 되는 영상 다시 찾기";
+    }
+    var now = new Date();
+    var hh = now.getHours(), mm = now.getMinutes();
+    var timeText = (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm;
+    if(okCount > 0){
+      if(recStatus) recStatus.innerHTML =
+        "<span class=\"ok\">지금 자막이 실제로 오는 영상 " + okCount + "개</span>만 골랐어요 (" + timeText + " 확인)."
+        + (failCount ? " 안 되는 영상 " + failCount + "개는 빼고 다른 영상으로 바꿨어요." : "")
+        + " 누르면 자막을 다시 가져오지 않고 바로 재생돼요.";
+    } else {
+      if(recStatus) recStatus.innerHTML =
+        "<span class=\"bad\">지금은 되는 영상이 하나도 없어요</span> (" + timeText + " 확인). 후보 " + checked + "개를 전부 확인했어요.";
+      if(recEmpty) recEmpty.classList.add("show");
+      if(recEmptyReasons) recEmptyReasons.textContent = failureReasons.length
+        ? "왜 안 됐냐면 — " + failureReasons.slice(0, 3).join(" / ")
+        : "";
+    }
+    applyRecFilter();
+  }
+  function pump(){
+    if(token !== recVerify.token) return;
+    while(inFlight < 3 && queue.length && okCount + inFlight < REC_TARGET){
+      (function(item){
+        inFlight++;
+        fetchCaptionsRace(item.v.id, signal).then(function(){
+          if(token !== recVerify.token) return;
+          checked++; okCount++;
+          insertRecCard(item.v, item.order);
+        }).catch(function(err){
+          if(token !== recVerify.token) return;
+          if(err && err.name === "AbortError") return;
+          checked++; failCount++;
+          if(err && err.errors && err.errors.length && failureReasons.length < 3)
+            failureReasons.push(item.v.title + " → " + captionFailureSummary(err.errors));
+        }).then(function(){
+          if(token !== recVerify.token) return;
+          inFlight--;
+          statusText();
+          if((okCount >= REC_TARGET || !queue.length) && inFlight === 0) finish();
+          else pump();
+        });
+      })(queue.shift());
+    }
+    statusText();
+    if(!queue.length && inFlight === 0) finish();
+  }
+  pump();
+}
+if(recGrid){
+  recGrid.addEventListener("click", function(ev){
+    var card = ev.target.closest ? ev.target.closest(".rec-card") : null;
+    if(!card) return;
+    var id = card.getAttribute("data-rec-id");
+    recGrid.querySelectorAll(".rec-card").forEach(function(c){
+      c.classList.toggle("selected", c === card);
+      var go = c.querySelector(".rec-go");
+      if(go) go.textContent = c === card
+        ? "자막 준비 중… 아래를 보세요" : "▶ 바로 보기 · 자막 이미 받아 둠";
+    });
+    ytUrlInput.value = "https://www.youtube.com/watch?v=" + id;
+    loadYouTube(ytUrlInput.value);
+    ytStage.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  document.querySelectorAll("[data-rec-filter]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      recVerify.filter = btn.getAttribute("data-rec-filter");
+      document.querySelectorAll("[data-rec-filter]").forEach(function(b){
+        b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+      });
+      applyRecFilter();
+    });
+  });
+  if(recRefreshBtn) recRefreshBtn.addEventListener("click", function(){
+    /* 다시 찾을 때는 받아 둔 자막도 버리고 처음부터 다시 확인한다.
+       지금 재생 중인 영상의 자막은 이미 화면에 올라가 있어 영향이 없다. */
+    captionCache = {};
+    verifyRecommendations();
+  });
+  /* 열 때마다 매번 새로 찾는다 */
+  verifyRecommendations();
+}
+ytPlayBtn.addEventListener("click", playVideoNow);
+if(ytStopBtn) ytStopBtn.addEventListener("click", pauseVideoNow);
+/* 전체화면: 어떤 기종이든, 따로 맞출 것 없이 화면 끝까지 꽉 채운다.
+   순서가 중요하다.
+   1) 먼저 영상+조절 창 묶음을 실제 보이는 화면 크기 그대로 띄운다.
+      이건 영상을 건드리지 않아서 재생이 끊기지 않고, 기기 전체화면이
+      막힌 기종(아이폰·앱 안 화면 등)에서도 그대로 꽉 찬다.
+   2) 그다음 되는 기종에서는 기기 전체화면까지 걸고 가로 화면으로 돌린다.
+      주소창·상태바까지 사라져서 진짜로 화면 끝까지 찬다. 안 되면 1)만으로
+      이미 꽉 차 있으니 그대로 둔다.
+   3) 영상 자체는 화면 비율에 맞춰 빈틈없이 채운다(검은 띠 없음).
+      조절 창은 영상 위에 잠깐 떴다가 사라져서 자리를 차지하지 않는다. */
+var ytFullBtn = document.getElementById("ytFullBtn");
+var fsExitBtn = document.getElementById("fsExitBtn");
+var fsControlsBtn = document.getElementById("fsControlsBtn");
+var fsHideBtn = document.getElementById("fsHideBtn");
+var fsControlsEl = document.getElementById("fsControls");
+var controlsHideTimer = null;
+var CONTROLS_HIDE_MS = 5000;   /* 전체화면 조절 창이 스스로 내려가기까지 */
+var controlsPointerDown = false; /* 조절 창 안을 손가락으로 누르고 있는 중인지 */
+var nativeFsActive = false;   /* 기기 전체화면이 실제로 걸렸는지 */
+var nativeLockFailed = false; /* 가로 회전 잠금이 안 되는 기종인지 */
+var rotateEnabled = true;     /* 세로 화면에서 가로로 돌려 채울지 (사용자 선택) */
+var fsNoticeTimer = null;
+var leavingBigScreen = false; /* 나가기 버튼으로 나가는 중인지 */
+var fitRafPending = false;
+function stageShellEl(){
+  return document.getElementById("stageShell");
+}
+function isBigScreen(){
+  var shell = stageShellEl();
+  return !!(shell && shell.classList.contains("stage-big"));
+}
+function updateFullBtn(){
+  ytFullBtn.textContent = isBigScreen()
+    ? "⛶ 전체화면 나가기" : "⛶ 전체화면";
+}
+/* 실제 보이는 화면을 재서 CSS 변수로 넣는다. 주소창이 접히고 펴지는 폰,
+   노치·펀치홀, 폴드를 접고 펴는 것, 창 크기를 바꾸는 태블릿·PC까지
+   그때그때 다시 재므로 기종마다 따로 맞출 필요가 없다. */
+function measureScreen(){
+  var vv = window.visualViewport;
+  var w = vv ? vv.width : window.innerWidth;
+  var h = vv ? vv.height : window.innerHeight;
+  if(!w || !h) return null;
+  var root = document.documentElement.style;
+  root.setProperty("--app-vw", Math.round(w) + "px");
+  root.setProperty("--app-vh", Math.round(h) + "px");
+  root.setProperty("--app-left", Math.round(vv ? (vv.offsetLeft || 0) : 0) + "px");
+  root.setProperty("--app-top", Math.round(vv ? (vv.offsetTop || 0) : 0) + "px");
+  return { w: w, h: h };
+}
+/* 영상을 화면에 빈틈없이 채운다. 유튜브 영상은 보통 16:9라서,
+   화면이 더 길면(긴 폰 가로·울트라와이드) 위아래를, 더 네모나면
+   (폴드·태블릿) 좌우를 잘라내며 끝까지 채운다. 검은 띠는 없다.
+   세로 화면인 손기기에서는 묶음 자체를 돌려 가로 화면으로 만든 뒤
+   채우므로, 회전이 막힌 기종에서도 세로로 잘려 나가지 않는다. */
+function fitPlayerToScreen(){
+  var frame = document.getElementById("ytPlayer");
+  var shell = stageShellEl();
+  if(!frame) return;
+  if(!isBigScreen() || !shell){
+    if(shell) shell.classList.remove("stage-rotated");
+    frame.style.width = ""; frame.style.height = "";
+    frame.style.left = ""; frame.style.top = "";
+    return;
+  }
+  var vv = window.visualViewport;
+  var physW = vv ? vv.width : window.innerWidth;
+  var physH = vv ? vv.height : window.innerHeight;
+  var coarse = !!(window.matchMedia
+    && window.matchMedia("(pointer: coarse)").matches);
+  /* 진짜 전체화면 안에서는 CSS로 돌리지 않는다. 돌리면 화면이 옆으로 누운
+     채로 보여서 '안 된다'고 느끼게 된다. 그때는 폰을 가로로 들면 찬다.
+     돌리기는 앱 창 가득 채우기(가짜 전체화면)일 때만, 사용자가 켜 뒀을 때만. */
+  shell.classList.toggle("stage-rotated",
+    rotateEnabled && coarse && physH > physW && !nativeFsActive);
+  var W = shell.clientWidth, H = shell.clientHeight;
+  if(!W || !H) return;
+  var scale = Math.max(W / 16, H / 9);
+  var w = Math.ceil(16 * scale), h = Math.ceil(9 * scale);
+  frame.style.width = w + "px";
+  frame.style.height = h + "px";
+  frame.style.left = Math.round((W - w) / 2) + "px";
+  frame.style.top = Math.round((H - h) / 2) + "px";
+  /* 조절 창 높이를 재 두면 자막이 그 위에 얹힌다 */
+  if(fsControlsEl && !shell.classList.contains("controls-hidden")){
+    shell.style.setProperty("--fs-controls-h",
+      Math.round(fsControlsEl.getBoundingClientRect().height) + "px");
+  }
+}
+function scheduleFit(){
+  if(fitRafPending) return;
+  fitRafPending = true;
+  requestAnimationFrame(function(){
+    fitRafPending = false;
+    if(!isBigScreen()) return;
+    measureScreen();
+    fitPlayerToScreen();
+  });
+}
+/* 전체화면 조절 창은 5초 뒤 스스로 아래로 내려가 숨는다.
+   손가락으로 조작 중이거나 슬라이더·선택 상자에 포커스가 있으면 그대로 둔다. */
+function controlsBusy(){
+  if(controlsPointerDown) return true;
+  var ae = document.activeElement;
+  if(ae && fsControlsEl && fsControlsEl.contains(ae) && ae !== document.body){
+    var tag = (ae.tagName || "").toUpperCase();
+    if(tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return true;
+  }
+  return false;
+}
+function showControls(){
+  var shell = stageShellEl();
+  if(!shell || !isBigScreen()) return;
+  shell.classList.remove("controls-hidden");
+  scheduleFit();
+  scheduleControlsHide();
+}
+function hideControls(){
+  var shell = stageShellEl();
+  if(!shell) return;
+  if(controlsHideTimer){ clearTimeout(controlsHideTimer); controlsHideTimer = null; }
+  if(isBigScreen()) shell.classList.add("controls-hidden");
+}
+function scheduleControlsHide(){
+  if(controlsHideTimer) clearTimeout(controlsHideTimer);
+  controlsHideTimer = null;
+  if(!isBigScreen()) return;
+  controlsHideTimer = setTimeout(function(){
+    controlsHideTimer = null;
+    var shell = stageShellEl();
+    if(!shell || !isBigScreen()) return;
+    if(controlsBusy()){ scheduleControlsHide(); return; }
+    shell.classList.add("controls-hidden");
+  }, CONTROLS_HIDE_MS);
+}
+function inEmbeddedWindow(){
+  try{ return window.self !== window.top; }catch(e){ return true; }
+}
+function showFsNotice(html){
+  var box = document.getElementById("fsNotice");
+  var text = document.getElementById("fsNoticeText");
+  if(!box || !text) return;
+  text.innerHTML = html;
+  box.classList.add("show");
+  if(fsNoticeTimer) clearTimeout(fsNoticeTimer);
+  fsNoticeTimer = setTimeout(function(){ box.classList.remove("show"); }, 9000);
+}
+function hideFsNotice(){
+  var box = document.getElementById("fsNotice");
+  if(box) box.classList.remove("show");
+  if(fsNoticeTimer){ clearTimeout(fsNoticeTimer); fsNoticeTimer = null; }
+}
+/* 진짜 전체화면이 왜 안 됐는지, 기종·상황별로 그대로 알려준다.
+   예전에는 거절을 조용히 삼켜서 버튼이 고장 난 것처럼 보였다. */
+function fsLimitedReason(supported){
+  if(!supported)
+    return "<b>이 기기는 진짜 전체화면을 지원하지 않아요.</b> 아이폰은 영상 자체 말고는 "
+      + "전체화면이 안 돼서, 앱 화면을 가득 채웠어요. 폰을 가로로 들면 더 크게 봐요.";
+  if(inEmbeddedWindow())
+    return "<b>폰 화면 끝까지는 못 채웠어요.</b> 이 페이지는 앱 안의 작은 창 안에 들어 있어서, "
+      + "앱이 허락하지 않으면 창 밖으로 나갈 수 없어요. 지금은 앱 화면을 가득 채운 상태예요. "
+      + "폰을 가로로 들면 가장 크게 봐요.";
+  return "<b>브라우저가 전체화면을 거절했어요.</b> 지금은 화면을 가득 채운 상태예요. "
+    + "폰을 가로로 들면 가장 크게 봐요.";
+}
+function enterBigScreen(){
+  var shell = stageShellEl();
+  if(!shell || isBigScreen()) return;
+  ytState.bigToggleAt = Date.now();
+  ytState.resumeAttempts = 0;
+  leavingBigScreen = false;
+  nativeLockFailed = false;
+  measureScreen();
+  shell.classList.add("stage-big");
+  shell.classList.remove("controls-hidden");
+  document.documentElement.style.overflow = "hidden";
+  document.body.style.overflow = "hidden";
+  updateFullBtn();
+  scheduleFit();
+  showControls();
+  resumeAfterResize();
+  /* 되는 기종에서는 기기 전체화면까지 건다. 주소창·상태바가 사라지고
+     가로 화면으로 돌릴 수 있어 진짜로 끝까지 찬다.
+     안 되면 조용히 넘기지 않고, 왜 안 됐는지 화면에 알려준다. */
+  hideFsNotice();
+  var req = shell.requestFullscreen || shell.webkitRequestFullscreen;
+  if(!req){
+    showFsNotice(fsLimitedReason(false));
+    return;
+  }
+  var settled = false;
+  function limited(){
+    if(settled) return;
+    settled = true;
+    if(isBigScreen() && !nativeFsActive) showFsNotice(fsLimitedReason(true));
+    scheduleFit();
+  }
+  try{
+    var p = req.call(shell, { navigationUI: "hide" });
+    if(p && p.then){
+      p.then(function(){ settled = true; hideFsNotice(); scheduleFit(); },
+             function(){
+               /* 옵션 때문에 거절됐을 수 있어 옵션 없이 한 번 더 */
+               try{
+                 var p2 = req.call(shell);
+                 if(p2 && p2.then) p2.then(function(){ settled = true; hideFsNotice(); scheduleFit(); }, limited);
+                 else limited();
+               }catch(e){ limited(); }
+             });
+    } else {
+      /* 약속(promise)을 안 주는 옛 브라우저: 잠시 뒤 실제로 걸렸는지 본다 */
+      setTimeout(function(){
+        if(document.fullscreenElement || document.webkitFullscreenElement){
+          settled = true; hideFsNotice();
+        } else limited();
+      }, 600);
+    }
+  }catch(e){ limited(); }
+}
+function exitBigScreen(){
+  var shell = stageShellEl();
+  if(!isBigScreen() && !nativeFsActive) return;
+  leavingBigScreen = true;
+  ytState.bigToggleAt = Date.now();
+  ytState.resumeAttempts = 0;
+  if(controlsHideTimer){ clearTimeout(controlsHideTimer); controlsHideTimer = null; }
+  try{
+    if(screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+  }catch(e){}
+  try{
+    if(document.fullscreenElement || document.webkitFullscreenElement){
+      var ex = document.exitFullscreen || document.webkitExitFullscreen;
+      if(ex){ var p = ex.call(document); if(p && p.catch) p.catch(function(){}); }
+    }
+  }catch(e){}
+  nativeFsActive = false;
+  nativeLockFailed = false;
+  hideFsNotice();
+  if(shell){
+    shell.classList.remove("stage-big");
+    shell.classList.remove("stage-rotated");
+    shell.classList.remove("controls-hidden");
+  }
+  document.documentElement.style.overflow = "";
+  document.body.style.overflow = "";
+  updateFullBtn();
+  fitPlayerToScreen();
+  resumeAfterResize();
+}
+function toggleBigScreen(){
+  if(isBigScreen()){ exitBigScreen(); return; }
+  enterBigScreen();
+}
+ytFullBtn.addEventListener("click", toggleBigScreen);
+if(fsExitBtn) fsExitBtn.addEventListener("click", exitBigScreen);
+if(fsControlsBtn) fsControlsBtn.addEventListener("click", function(){ showControls(); });
+if(fsHideBtn) fsHideBtn.addEventListener("click", function(){ hideControls(); });
+var fsNoticeClose = document.getElementById("fsNoticeClose");
+if(fsNoticeClose) fsNoticeClose.addEventListener("click", hideFsNotice);
+var tgRotate = document.getElementById("tgRotate");
+if(tgRotate) tgRotate.addEventListener("click", function(){
+  rotateEnabled = tgRotate.getAttribute("aria-pressed") !== "true";
+  tgRotate.setAttribute("aria-pressed", rotateEnabled ? "true" : "false");
+  scheduleFit();
+  toast(rotateEnabled
+    ? "세로 화면에서는 가로로 돌려서 채워요. 폰을 가로로 들어 주세요."
+    : "세로 그대로 크게 봐요.");
+});
+document.addEventListener("keydown", function(ev){
+  if(ev.key !== "Escape") return;
+  if(isBigScreen()) exitBigScreen();
+});
+/* 기기 전체화면이 걸리거나 풀릴 때: 크기를 다시 재고, 가로로 돌리고,
+   재생이 끊겼으면 이어서 재생한다. 사용자가 기기 제스처로 전체화면을
+   풀면 우리 화면도 같이 나가서 어중간하게 남지 않게 한다. */
+function onNativeFullscreenChange(){
+  var shell = stageShellEl();
+  var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if(fsEl && shell && fsEl === shell){
+    nativeFsActive = true;
+    hideFsNotice();
+    ytState.bigToggleAt = Date.now();
+    ytState.resumeAttempts = 0;
+    /* 손으로 만지는 기기에서만 가로로 돌린다. TV·모니터는 그대로 둔다. */
+    try{
+      if(window.matchMedia && window.matchMedia("(pointer: coarse)").matches){
+        if(screen.orientation && screen.orientation.lock){
+          var lp = screen.orientation.lock("landscape");
+          if(lp && lp.catch) lp.catch(function(){
+            nativeLockFailed = true; scheduleFit();
+            showFsNotice("<b>전체화면은 됐어요.</b> 다만 이 기기는 화면을 자동으로 "
+              + "가로로 돌려주지 않아요. <b>폰을 가로로 들면</b> 끝까지 차요.");
+          });
+        } else {
+          nativeLockFailed = true;
+        }
+      }
+    }catch(e){}
+    scheduleFit();
+    showControls();
+    resumeAfterResize();
+  } else if(nativeFsActive){
+    nativeFsActive = false;
+    if(!leavingBigScreen && isBigScreen()) exitBigScreen();
+  }
+  leavingBigScreen = false;
+}
+document.addEventListener("fullscreenchange", onNativeFullscreenChange);
+document.addEventListener("webkitfullscreenchange", onNativeFullscreenChange);
+/* 화면이 바뀌는 모든 경우에 다시 잰다: 회전, 폴드 접기·펴기,
+   주소창 접힘, 창 크기 조절. */
+function onScreenShapeChange(){
+  if(!isBigScreen()) return;
+  ytState.bigToggleAt = Date.now();
+  ytState.resumeAttempts = 0;
+  scheduleFit();
+  resumeAfterResize();
+}
+window.addEventListener("resize", onScreenShapeChange);
+window.addEventListener("orientationchange", function(){
+  onScreenShapeChange();
+  setTimeout(onScreenShapeChange, 300);
+});
+if(window.visualViewport){
+  window.visualViewport.addEventListener("resize", onScreenShapeChange);
+  window.visualViewport.addEventListener("scroll", scheduleFit);
+}
+/* 조절 창을 만지는 동안에는 사라지지 않게 하고,
+   화면(패널 바깥)을 누르면 열려 있을 때 내리고 닫혀 있을 때 올린다. */
+(function(){
+  var shell = stageShellEl();
+  if(!shell) return;
+  function insideControls(target){
+    return !!(fsControlsEl && target && fsControlsEl.contains(target));
+  }
+  function floatingBtn(target){
+    return !!(target && target.closest
+      && target.closest(".fs-controls-handle,.fs-exit,.fs-notice"));
+  }
+  /* 패널 바깥(영상 영역의 투명 판 포함)을 누르면: 열려 있으면 내리고,
+     닫혀 있으면 올린다. */
+  shell.addEventListener("click", function(ev){
+    if(!isBigScreen()) return;
+    var t = ev.target;
+    if(insideControls(t) || floatingBtn(t)) return;
+    if(shell.classList.contains("controls-hidden")) showControls();
+    else hideControls();
+  });
+  shell.addEventListener("focusin", function(ev){
+    if(isBigScreen() && insideControls(ev.target)) showControls();
+  });
+  shell.addEventListener("mousemove", function(){
+    if(isBigScreen() && !shell.classList.contains("controls-hidden"))
+      scheduleControlsHide();
+  }, { passive: true });
+  document.addEventListener("pointerdown", function(ev){
+    if(!isBigScreen()) return;
+    if(insideControls(ev.target)){
+      controlsPointerDown = true;
+      showControls();
+    }
+  }, true);
+  document.addEventListener("pointerup", function(ev){
+    var wasDown = controlsPointerDown;
+    controlsPointerDown = false;
+    if(wasDown && isBigScreen() && insideControls(ev.target)
+       && !shell.classList.contains("controls-hidden")) scheduleControlsHide();
+  }, true);
+  document.addEventListener("pointercancel", function(){
+    controlsPointerDown = false;
+  }, true);
+  if(fsControlsEl){
+    fsControlsEl.addEventListener("focusout", function(){
+      if(isBigScreen()) scheduleControlsHide();
+    });
+  }
+})();
+/* 플레이어가 새로 만들어져도(임베드 대체 포함) 화면 맞춤을 다시 건다 */
+(function(){
+  var wrap = document.getElementById("playerWrap");
+  if(!wrap || !window.MutationObserver) return;
+  new MutationObserver(function(){
+    if(isBigScreen()) scheduleFit();
+  }).observe(wrap, { childList: true });
+})();
+/* 토글 버튼들 */
+function bindToggle(id, initial, onChange){
+  var btn = document.getElementById(id);
+  btn.addEventListener("click", function(){
+    var on = btn.getAttribute("aria-pressed") !== "true";
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    onChange(on);
+  });
+}
+bindToggle("tgOverlay", true, function(on){
+  ytState.showOverlay = on;
+  updateOverlay(ytState.activeIdx);
+});
+bindToggle("tgEnglish", true, function(on){
+  ytState.showEnglish = on;
+  capList.classList.toggle("hide-en", !on);
+  updateOverlay(ytState.activeIdx);
+});
+bindToggle("tgMeaning", false, function(on){
+  ytState.showMeaning = on;
+  capList.classList.toggle("hide-mean", !on);
+  if(on) fillMeanings();
+});
+bindToggle("tgRepeat", false, function(on){
+  ytState.repeat = on;
+  if(on) toast("지금 나오는 줄을 계속 반복해요.");
+});
+bindToggle("tgScroll", true, function(on){
+  ytState.autoScroll = on;
+});
+document.querySelectorAll("[data-rate]").forEach(function(btn){
+  btn.addEventListener("click", function(){
+    document.querySelectorAll("[data-rate]").forEach(function(b){
+      b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+    });
+    playerCommand("setPlaybackRate", [Number(btn.getAttribute("data-rate"))]);
+  });
+});
+/* 자막 크기: 기종 프리셋 + A-/A+ + 슬라이더.
+   기본 '자동 맞춤'은 영상 상자 너비·높이에 묶인 CSS 크기(cqw/cqh)가
+   기종마다 알아서 맞추고, 프리셋·슬라이더는 그 위에 배율을 곱한다.
+   목록 자막은 조금 덜 키운다(줄이 너무 길어지지 않게).
+   바꾸는 즉시 영상 위 자막과 목록에 반영되고, 재생은 건드리지 않는다. */
+var CAP_SIZE_PRESETS = {
+  "auto":        { scale:100, list:100, label:"자동 맞춤" },
+  "small-phone": { scale:85,  list:90,  label:"작은 폰 · 세로 화면" },
+  "phone":       { scale:110, list:100, label:"큰 폰" },
+  "tablet":      { scale:125, list:110, label:"폴드 · 태블릿" },
+  "tv":          { scale:150, list:120, label:"TV · 큰 모니터" },
+  "max":         { scale:180, list:130, label:"아주 크게 · 멀리서 보기" }
+};
+var capSizePresetEl = document.getElementById("capSizePreset");
+var capSizeRangeEl = document.getElementById("capSizeRange");
+var capSizeValEl = document.getElementById("capSizeVal");
+var capSizeHintEl = document.getElementById("capSizeHint");
+var capSizePreviewTimer = null;
+var capSizeListPct = 100;
+function capSizeDeviceText(){
+  var w = window.innerWidth || 0, h = window.innerHeight || 0;
+  var orient = w >= h ? "가로" : "세로";
+  return "지금 화면 " + w + "×" + h + " " + orient + "예요.";
+}
+function showCapSizePreview(){
+  /* 지금 자막이 안 떠 있으면 샘플 자막으로 크기를 바로 보여준다 */
+  if(ytState.activeIdx >= 0 && ytState.showOverlay) return;
+  overlayKo.innerHTML =
+    '<span class="chunk">아리가토오</span> <span class="cap-slash" aria-hidden="true">/</span> ' +
+    '<span class="chunk">고자이마<span class="weak-chunk">스</span></span>';
+  overlayEn.textContent = "ありがとうございます";
+  overlayEn.classList.toggle("hide", !ytState.showEnglish);
+  capOverlay.classList.remove("long");
+  capOverlay.classList.remove("hide");
+  clearTimeout(capSizePreviewTimer);
+  capSizePreviewTimer = setTimeout(function(){
+    updateOverlay(ytState.activeIdx);
+  }, 2600);
+}
+function applyCapSize(scalePct, listPct, presetKey, quiet){
+  scalePct = Math.max(50, Math.min(200, Math.round(scalePct)));
+  if(listPct == null)
+    listPct = Math.round(100 + (scalePct - 100) * 0.55);
+  listPct = Math.max(70, Math.min(150, Math.round(listPct)));
+  capSizeListPct = listPct;
+  ytStage.style.setProperty("--cap-scale", String(scalePct / 100));
+  ytStage.style.setProperty("--cap-list-scale", String(listPct / 100));
+  capSizeRangeEl.value = String(scalePct);
+  capSizeValEl.textContent = scalePct + "%";
+  if(presetKey) capSizePresetEl.value = presetKey;
+  var preset = CAP_SIZE_PRESETS[capSizePresetEl.value];
+  capSizeHintEl.textContent =
+    (preset ? preset.label + " " + scalePct + "%예요. " : "직접 조절 " + scalePct + "%예요. ") +
+    capSizeDeviceText() +
+    " 자동 맞춤은 영상 너비와 높이에 맞춰 커지고 작아져요. 전체화면에서는 조절 창이 영상 위에 잠깐 떴다가 사라져요.";
+  if(!quiet) showCapSizePreview();
+}
+capSizePresetEl.addEventListener("change", function(){
+  var preset = CAP_SIZE_PRESETS[capSizePresetEl.value];
+  if(preset) applyCapSize(preset.scale, preset.list, capSizePresetEl.value);
+});
+capSizeRangeEl.addEventListener("input", function(){
+  applyCapSize(Number(capSizeRangeEl.value), null, "custom");
+});
+document.getElementById("capSizeDown").addEventListener("click", function(){
+  applyCapSize(Number(capSizeRangeEl.value) - 10, null, "custom");
+});
+document.getElementById("capSizeUp").addEventListener("click", function(){
+  applyCapSize(Number(capSizeRangeEl.value) + 10, null, "custom");
+});
+var capSizeResizeTimer = null;
+window.addEventListener("resize", function(){
+  clearTimeout(capSizeResizeTimer);
+  capSizeResizeTimer = setTimeout(function(){
+    /* 화면을 돌리거나 크기가 바뀌면 안내 문구의 화면 크기만 새로 쓴다.
+       자막 자체는 CSS가 영상 상자에 맞춰 알아서 다시 맞춘다. */
+    applyCapSize(Number(capSizeRangeEl.value),
+      capSizeListPct, capSizePresetEl.value, true);
+  }, 220);
+});
+applyCapSize(100, 100, "auto", true);
+/* 자막 붙여넣기 / 파일 올리기 (OTT용) */
+function loadPastedCaptions(text, sourceLabel){
+  var segs = parseSubtitleText(text);
+  if(!segs.length){
+    setYtStatus("변환할 일본어 자막을 찾지 못했어요. 일본어 문장을 한 줄에 하나씩 붙여넣어 보세요.", "err");
+    return;
+  }
+  cancelYouTubeLoad();
+  var token = ++ytState.loadToken;
+  /* 이미 떠 있는 영상이 있으면 변환이 끝날 때까지 멈춰 둔다 */
+  playerCommand("pauseVideo");
+  ytState.playing = false;
+  ytState.intendedPlaying = false;
+  ytStage.classList.add("show");
+  setPreparing("한글 발음 자막으로 바꾸고 있어요. 기다려 주세요",
+    "자막 " + segs.length + "줄을 바꾸는 중이에요. 다 끝나면 준비 완료라고 알려드려요.",
+    0, segs.length);
+  setYtStatus("한글 발음 자막으로 바꾸고 있어요. 기다려 주세요. 자막 " + segs.length + "줄이에요.");
+  renderCaptions(segs, sourceLabel || "붙여넣은 자막", "",
+    throttledProgress(function(done, total, pct){
+      if(token !== ytState.loadToken) return;
+      setPreparing("한글 발음 자막으로 바꾸고 있어요. 기다려 주세요",
+        done + "/" + total + "줄 변환했어요 (" + pct + "%). 다 끝나면 준비 완료라고 알려드려요.",
+        done, total);
+      if(done < total)
+        setYtStatus("한글 발음 자막으로 바꾸고 있어요. 기다려 주세요. " + done + "/" + total + "줄 (" + pct + "%)");
+    }),
+    function(){
+      if(token !== ytState.loadToken) return;
+      var timed = segs[0].start != null;
+      var msg = "준비 완료! 한글 발음 자막 " + segs.length + "줄을 다 만들었어요."
+        + (ytState.videoId
+          ? " 이제 ▶ 재생 버튼을 눌러 보세요."
+          : timed
+            ? " 시간 정보가 있어서, 위에 유튜브 영상이 떠 있으면 재생 위치에 맞춰 강조돼요."
+            : " 시간 정보가 없는 자막이라 목록으로만 보여줘요.");
+      setReady(msg);
+      toast("준비 완료!");
+    });
+  ytStage.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+document.getElementById("pasteBtn").addEventListener("click", function(){
+  loadPastedCaptions(document.getElementById("pasteText").value, "붙여넣은 자막");
+});
+document.getElementById("subFile").addEventListener("change", function(ev){
+  var file = ev.target.files && ev.target.files[0];
+  if(!file) return;
+  if(file.size > 3000000){
+    setYtStatus("자막 파일이 너무 커요. 3MB 이하의 .srt · .vtt 파일로 다시 해 보세요.", "err");
+    ev.target.value = "";
+    return;
+  }
+  setYtStatus("자막 파일을 읽고 있어요. 기다려 주세요.");
+  var reader = new FileReader();
+  reader.onload = function(){
+    var text = String(reader.result || "");
+    document.getElementById("pasteText").value = text.slice(0, 2000000);
+    loadPastedCaptions(text, file.name);
+  };
+  reader.onerror = function(){
+    setYtStatus("자막 파일을 읽지 못했어요. 다른 파일로 다시 해 보세요.", "err");
+  };
+  reader.readAsText(file);
+});
+/* 제휴 배너 슬롯: 주소가 있는 카드만 켜고, 하나도 없으면 통째로 숨겨요 */
+function applyPartnerSlot(){
+  var slot = document.getElementById("partnerSlot");
+  if(!slot) return;
+  var map = { cambly: "partnerCambly", speakable: "partnerSpeakable" };
+  var shown = 0;
+  Object.keys(map).forEach(function(key){
+    var el = document.getElementById(map[key]);
+    if(!el) return;
+    var url = String((typeof PARTNER_LINKS !== "undefined" && PARTNER_LINKS[key]) || "").trim();
+    if(/^https:\/\/[^\s]+$/i.test(url)){
+      el.href = url;
+      el.hidden = false;
+      shown++;
+    } else {
+      el.removeAttribute("href");
+      el.hidden = true;
+    }
+  });
+  slot.hidden = shown === 0;
+  var disc = slot.querySelector(".partner-disclosure");
+  if(disc) disc.hidden = shown === 0;
+}
+applyPartnerSlot();
+updatePlayBtn();
+updateAddressVerdict();
+
+</script>
+</body>
+</html>
