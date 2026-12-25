@@ -810,7 +810,6 @@ html.pk-off .pk-zh-syl .pk-hz.pk-r::after, html.pk-off .pk-zh-syl .pk-hz.pk-l::a
   -webkit-mask:var(--pk-tone-mask) center/contain no-repeat; mask:var(--pk-tone-mask) center/contain no-repeat; }
 .pk-lg-t5{ width:.72em; }
 
-
 </style>
 </head>
 <body>
@@ -823,14 +822,6 @@ html.pk-off .pk-zh-syl .pk-hz.pk-r::after, html.pk-off .pk-zh-syl .pk-hz.pk-l::a
 
   <div class="top-util">
     <button type="button" class="share-btn" id="shareBtn" aria-label="이 웹 공유하기">📤 공유하기</button>
-  </div>
-
-  <div class="lead">
-    <div class="shadow-badge">🎙️ 듣고 바로 따라 말하는 스피킹 쉐도잉</div>
-    <h1>일본어를 <span class="hl">원어민 소리 그대로</span><br>한글로 읽어드려요</h1>
-    <p>한글 발음 자막을 보고 그대로 따라 말하는 실전 <strong>스피킹 쉐도잉</strong>!
-    일본어 유튜브 영상 주소를 넣으면 <b>일본어 자막을 말하는 소리 그대로의 한글 발음 자막</b>으로 바꿔 드려요.
-    장음·촉음·ん 변이음·무성화까지 반영해요.</p>
   </div>
 
   <!-- 제휴 배너 슬롯(첫 화면 상단 · 컴팩트): PARTNER_LINKS 에 승인 https 주소가 있는 카드만 켜집니다. -->
@@ -855,6 +846,14 @@ html.pk-off .pk-zh-syl .pk-hz.pk-r::after, html.pk-off .pk-zh-syl .pk-hz.pk-l::a
     <p class="partner-disclosure" id="partnerDiscSpeakable">이 게시물은 스피커블 파트너스 활동의 일환으로, 이에 따른 수수료를 제공받습니다.</p>
     <p class="partner-disclosure" id="partnerDiscItalki" hidden>italki 링크는 어필리에이트 링크로, 첫 구매 시 수수료가 지급될 수 있습니다.</p>
   </aside>
+
+  <div class="lead">
+    <div class="shadow-badge">🎙️ 듣고 바로 따라 말하는 스피킹 쉐도잉</div>
+    <h1>일본어를 <span class="hl">원어민 소리 그대로</span><br>한글로 읽어드려요</h1>
+    <p>한글 발음 자막을 보고 그대로 따라 말하는 실전 <strong>스피킹 쉐도잉</strong>!
+    일본어 유튜브 영상 주소를 넣으면 <b>일본어 자막을 말하는 소리 그대로의 한글 발음 자막</b>으로 바꿔 드려요.
+    장음·촉음·ん 변이음·무성화까지 반영해요.</p>
+  </div>
 
   <section class="card yt-card" id="ytSection" aria-label="유튜브 한글 발음 자막">
     <h2>유튜브 영상으로 보기 <span class="sub">뜻 자막이 아니라, 들리는 소리 그대로 한글 발음 자막이에요</span></h2>
@@ -2451,7 +2450,6 @@ function jaSegmentJapaneseRun(raw, baseIndex, line){
   return tokens;
 }
 
-
 /* ---------- 문장 사전 (대표 문장 20개) ---------- */
 var JA_SENT_DB = [
   { s:"こんにちは。", ko:"곤니치와", mean:"안녕하세요", rules:[["ん","こんにちは의 'ん'은 'に' 앞에서 ㄴ 받침으로 들려요(곤니치와)."],["조사","인사말 끝의 'は'는 '와'로 읽어요."]] },
@@ -2745,7 +2743,6 @@ function jaAnalyzeText(text){
     words: wordsAll, tokens: [], rules: jaDedupeRules(rulesAll)
   };
 }
-
 
 /* ============ 화면 도우미 ============ */
 var toastEl = document.getElementById("toast");
@@ -5674,7 +5671,6 @@ function applyPartnerSlot(){
 applyPartnerSlot();
 updatePlayBtn();
 updateAddressVerdict();
-
 
 /* 이 웹 공유하기: 모바일 공유 시트 → 안 되면 링크 복사 + 안내 */
 (function(){
