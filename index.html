@@ -4,8 +4,9 @@
   일본어 발음 한글 변환기 — 피클(Pickle) 구현 안내 (2026-12-23)
   ============================================================
   이 파일 하나로 끝나는 단일 HTML 앱입니다. 빌드·npm·모듈(import/export)이
-  없고, CSS와 JS가 전부 이 파일 안에 들어 있습니다. 별도 이미지 파일도
-  없습니다(추천 썸네일은 유튜브 공개 썸네일 주소를 씁니다).
+  없고, CSS와 JS가 전부 이 파일 안에 들어 있습니다. 이미지 파일은 홈 화면
+  추가용 아이콘(icon-192·icon-512·icon-maskable-512·apple-touch-icon)뿐입니다
+  (추천 썸네일은 유튜브 공개 썸네일 주소를 씁니다).
 
   [동작]
   1. 유튜브 영상 주소를 넣으면 일본어 자막(ja, 자동 생성 포함)을 여러 길로
@@ -28,6 +29,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
+<link rel="manifest" href="manifest.json?v=2" />
+<meta name="theme-color" content="#2451e6" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="소리대로 일어" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2" />
 <title>일본어 발음 한글 변환기</title>
 <meta name="description" content="유튜브 일본어 영상을 한글 발음 자막으로 보며 따라 말하는 스피킹 쉐도잉!" />
 <link rel="canonical" href="https://hyphersence.github.io/ja-pronounce-ko/" />
@@ -187,7 +195,7 @@ textarea::placeholder{color:var(--muted);font-weight:500;font-size:17px}
   position:fixed;left:50%;bottom:calc(22px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
   transform:translate(-50%,16px);background:var(--ink);color:var(--bg);
   padding:11px 20px;border-radius:999px;font-weight:700;font-size:14.5px;
-  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:90;max-width:92vw;text-align:center;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:90;max-width:92vw;width:max-content;text-align:center;
 }
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.multi{border-radius:18px;padding:12px 18px;line-height:1.45}
@@ -670,7 +678,7 @@ textarea::placeholder{color:var(--muted);font-weight:500;font-size:17px}
 .jump-yt{display:inline-block;margin-top:12px;font-weight:800;color:var(--blue);text-decoration:none}
 .jump-yt:hover{text-decoration:underline}
 /* ===== 제휴 배너 슬롯: PARTNER_LINKS에 https 주소를 넣으면 그 카드만 켜져요 ===== */
-.partner-slot{margin-top:20px}
+.partner-slot{margin:0 0 16px}
 .partner-slot[hidden],.partner-slot [hidden]{display:none !important}
 .partner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
 .partner-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:18px 18px 16px;border:1.5px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);text-decoration:none;box-shadow:var(--shadow);transition:border-color .15s ease,transform .15s ease}
@@ -692,16 +700,15 @@ textarea::placeholder{color:var(--muted);font-weight:500;font-size:17px}
   .cap-size-range{flex-basis:110px}
   .cap-size-val{min-width:46px}
   .cap-time{flex-basis:40px}
+  /* 제휴 배너: 맨 위 첫 화면에 유튜브 입력칸까지 같이 보이게 2열 슬림으로 */
+  .partner-slot{margin:0 0 14px}
+  .partner-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+  .partner-card{padding:12px 12px 11px;border-radius:14px;gap:3px}
+  .partner-tag{font-size:11px;padding:2px 8px;margin-bottom:2px}
+  .partner-title{font-size:14.5px;line-height:1.32}
+  .partner-sub{font-size:12px;line-height:1.4}
+  .partner-disclosure{margin:8px 2px 0;font-size:11.5px;line-height:1.45}
 }
-
-/* 상단 컴팩트 제휴 배너: 첫 화면에서 유튜브 입력칸까지 함께 보이게 */
-.partner-slot.top{margin:2px 0 12px}
-.partner-slot.top .partner-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
-.partner-slot.top .partner-card{padding:8px 10px 7px;border-radius:14px;gap:1px;box-shadow:none}
-.partner-slot.top .partner-tag{font-size:10.5px;padding:2px 8px;margin-bottom:1px}
-.partner-slot.top .partner-title{font-size:13px;line-height:1.3}
-.partner-slot.top .partner-sub{font-size:11px;line-height:1.35}
-.partner-slot.top .partner-disclosure{margin:4px 2px 0;font-size:10.5px;line-height:1.4}
 /* 언어 전환(영어·일본어·중국어): 제목 바로 위 슬림 버튼 줄 */
 .lang-switch{display:flex;gap:6px;margin:0 0 12px}
 .lang-switch a{
@@ -713,8 +720,9 @@ textarea::placeholder{color:var(--muted);font-weight:500;font-size:17px}
 }
 .lang-switch a[aria-current="page"]{background:#2451e6;border-color:#2451e6;color:#fff}
 .lang-switch a:not([aria-current="page"]):active{transform:translateY(1px)}
-/* 이 웹 공유하기: 언어 전환 바 아래 오른쪽 컴팩트 보조 버튼 */
-.top-util{display:flex;justify-content:flex-end;margin:8px 0 8px}
+/* 이 웹 공유하기·홈 화면에 추가: 언어 전환 바 아래 오른쪽 컴팩트 보조 버튼 */
+.top-util{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:8px 0 8px}
+.top-util .share-btn[hidden]{display:none}
 .share-btn{
   display:inline-flex;align-items:center;justify-content:center;gap:5px;
   min-height:44px;padding:6px 14px;border-radius:999px;
@@ -814,18 +822,8 @@ html.pk-off .pk-zh-syl .pk-hz.pk-r::after, html.pk-off .pk-zh-syl .pk-hz.pk-l::a
 </head>
 <body>
 <main class="wrap">
-  <nav class="lang-switch" aria-label="언어 선택">
-    <a href="https://hyphersence.github.io/en-pronounce-ko/">영어</a>
-    <a href="https://hyphersence.github.io/ja-pronounce-ko/" aria-current="page">일본어</a>
-    <a href="https://hyphersence.github.io/zh-pronounce-ko/">중국어</a>
-  </nav>
-
-  <div class="top-util">
-    <button type="button" class="share-btn" id="shareBtn" aria-label="이 웹 공유하기">📤 공유하기</button>
-  </div>
-
-  <!-- 제휴 배너 슬롯(첫 화면 상단 · 컴팩트): PARTNER_LINKS 에 승인 https 주소가 있는 카드만 켜집니다. -->
-  <aside class="partner-slot top" id="partnerSlot" aria-label="일본어 학습 제휴 추천" hidden>
+  <!-- 제휴 배너 슬롯(첫 화면 상단): PARTNER_LINKS 에 승인 https 주소가 있는 카드만 켜집니다. -->
+  <aside class="partner-slot" id="partnerSlot" aria-label="일본어 학습 제휴 추천" hidden>
     <div class="partner-grid">
       <a class="partner-card" id="partnerSpeakable" rel="sponsored noopener noreferrer" target="_blank" hidden>
         <span class="partner-tag">상황별 일본어 표현</span>
@@ -846,6 +844,17 @@ html.pk-off .pk-zh-syl .pk-hz.pk-r::after, html.pk-off .pk-zh-syl .pk-hz.pk-l::a
     <p class="partner-disclosure" id="partnerDiscSpeakable">이 게시물은 스피커블 파트너스 활동의 일환으로, 이에 따른 수수료를 제공받습니다.</p>
     <p class="partner-disclosure" id="partnerDiscItalki" hidden>italki 링크는 어필리에이트 링크로, 첫 구매 시 수수료가 지급될 수 있습니다.</p>
   </aside>
+
+  <nav class="lang-switch" aria-label="언어 선택">
+    <a href="https://hyphersence.github.io/en-pronounce-ko/">영어</a>
+    <a href="https://hyphersence.github.io/ja-pronounce-ko/" aria-current="page">일본어</a>
+    <a href="https://hyphersence.github.io/zh-pronounce-ko/">중국어</a>
+  </nav>
+
+  <div class="top-util">
+    <button type="button" class="share-btn" id="pwaInstallBtn" aria-label="홈 화면에 추가">📲 홈 화면에 추가</button>
+    <button type="button" class="share-btn" id="shareBtn" aria-label="이 웹 공유하기">📤 공유하기</button>
+  </div>
 
   <div class="lead">
     <div class="shadow-badge">🎙️ 듣고 바로 따라 말하는 스피킹 쉐도잉</div>
@@ -3928,11 +3937,13 @@ function setDownloadButtons(enabled){
 }
 dlTxtBtn.addEventListener("click", function(){
   if(dlTxtBtn.disabled || !ytState.captions.length) return;
+  try{ pkTrack("ev/ja/download/txt", "저장 · 스크립트 .txt"); }catch(e){}
   downloadScriptFile(scriptFileBase() + ".txt", buildScriptTxt(), "text/plain;charset=utf-8");
   toast("스크립트 파일을 저장했어요 (.txt)");
 });
 dlSrtBtn.addEventListener("click", function(){
   if(dlSrtBtn.disabled || !ytState.captions.length) return;
+  try{ pkTrack("ev/ja/download/srt", "저장 · 자막 .srt"); }catch(e){}
   downloadScriptFile(scriptFileBase() + ".srt", buildScriptSrt(), "application/x-subrip;charset=utf-8");
   toast("자막 파일을 저장했어요 (.srt)");
 });
@@ -4678,6 +4689,7 @@ function loadYouTube(urlText){
     if(isOttLink(urlText)) document.getElementById("pasteText").focus();
     return;
   }
+  try{ pkTrack("ev/ja/convert/youtube", "변환 · 유튜브"); }catch(e){}
   cancelYouTubeLoad();
   /* 영상을 보기 시작하면 추천 확인은 멈춘다. 길들이 서로 겹쳐
      막히는 일을 줄이고, 이미 확인된 추천은 그대로 남는다. */
@@ -5618,7 +5630,9 @@ function loadPastedCaptions(text, sourceLabel){
   ytStage.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 document.getElementById("pasteBtn").addEventListener("click", function(){
-  loadPastedCaptions(document.getElementById("pasteText").value, "붙여넣은 자막");
+  var pasted = document.getElementById("pasteText").value;
+  if(pasted && pasted.trim()){ try{ pkTrack("ev/ja/convert/paste", "변환 · 붙여넣은 자막"); }catch(e){} }
+  loadPastedCaptions(pasted, "붙여넣은 자막");
 });
 document.getElementById("subFile").addEventListener("change", function(ev){
   var file = ev.target.files && ev.target.files[0];
@@ -5633,6 +5647,7 @@ document.getElementById("subFile").addEventListener("change", function(ev){
   reader.onload = function(){
     var text = String(reader.result || "");
     document.getElementById("pasteText").value = text.slice(0, 2000000);
+    try{ pkTrack("ev/ja/convert/file", "변환 · 자막 파일"); }catch(e){}
     loadPastedCaptions(text, file.name);
   };
   reader.onerror = function(){
@@ -5667,6 +5682,20 @@ function applyPartnerSlot(){
   if(disc) disc.hidden = shown === 0 || !active.speakable;
   var discItalki = document.getElementById("partnerDiscItalki");
   if(discItalki) discItalki.hidden = shown === 0 || !active.italki;
+  /* 제휴 배너 클릭: 배너별로 따로 센다(ev/ja/aff/이름). 방문자 화면에는 안 보인다. */
+  var affTrack = {
+    cambly: ["ev/ja/aff/cambly", "제휴 · 캠블리"],
+    speakable: ["ev/ja/aff/speakable", "제휴 · 스피커블"],
+    italki: ["ev/ja/aff/italki", "제휴 · italki"]
+  };
+  Object.keys(map).forEach(function(key){
+    var el = document.getElementById(map[key]);
+    if(!el || el.getAttribute("data-pk-aff") === "1") return;
+    el.setAttribute("data-pk-aff", "1");
+    el.addEventListener("click", function(){
+      try{ pkTrack(affTrack[key][0], affTrack[key][1]); }catch(e){}
+    });
+  });
 }
 applyPartnerSlot();
 updatePlayBtn();
@@ -5701,7 +5730,7 @@ updateAddressVerdict();
     return ok;
   }
   function copyAndNotify(){
-    function done(){ toast(SHARE_COPIED_MSG, 2500, true); }
+    function done(){ try{ pkTrack("ev/ja/copy", "복사 · 공유 링크"); }catch(e){} toast(SHARE_COPIED_MSG, 2500, true); }
     function fail(){ toast("주소창의 링크를 복사해 공유해 주세요."); }
     if(navigator.clipboard && navigator.clipboard.writeText){
       navigator.clipboard.writeText(SHARE_DATA.url).then(done, function(){
@@ -5714,6 +5743,7 @@ updateAddressVerdict();
     }
   }
   shareBtn.addEventListener("click", function(){
+    try{ pkTrack("ev/ja/share", "공유하기"); }catch(e){}
     if(navigator.share){
       try{
         var p = navigator.share(SHARE_DATA);
@@ -5776,6 +5806,7 @@ updateAddressVerdict();
   }catch(e){}
 })();
 var shouldSkipVisit = navigator.webdriver === true || (function(){ try{ return localStorage.getItem("pk_ignore_visit") === "1"; }catch(e){ return false; } })() || location.protocol === "file:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+window.PK_IGNORE_VISIT = shouldSkipVisit;
 if(shouldSkipVisit){
   window.goatcounter = { no_onload: true };
 }else{
@@ -5785,6 +5816,21 @@ if(shouldSkipVisit){
   gcCount.src = "https://gc.zgo.at/count.js";
   document.head.appendChild(gcCount);
 }
+</script>
+<script>
+/* ===== 클릭 이벤트 추적 (GoatCounter 익명 버튼 카운트) =====
+   버튼 이름(ev/ja/...)만 비공개 GoatCounter 대시보드에 쌓인다. 방문자 화면·배지에는 나오지 않는다.
+   · ?me=1 제외(PK_IGNORE_VISIT=1)면 보내지 않는다.
+   · GoatCounter가 차단·미로드면 조용히 무시(오류 없음).
+   · 일본어 문장·자막 원문, 입력값은 어디에도 보내지 않는다(경로·제목만). */
+window.pkTrack = function(path, title){
+  try{
+    if(window.PK_IGNORE_VISIT) return;
+    var gc = window.goatcounter;
+    if(!gc || typeof gc.count !== "function") return;
+    gc.count({ path: String(path), title: String(title || path), event: true });
+  }catch(e){}
+};
 </script>
 <script>
 /* 방문자 수 배지: 실시간 일별·누적 카운터(Abacus) → 실패하면 GoatCounter 공개 카운터로 대체 표시. 둘 다 실패하면 조용히 숨김 */
@@ -5854,6 +5900,52 @@ if(shouldSkipVisit){
     ]).then(function(res){
       show(res[0] && res[0].count, res[1] && res[1].count);
     }).catch(function(){});
+  });
+})();
+</script>
+<script>
+/* ===== 홈 화면에 추가 (PWA 설치) =====
+   Android Chrome: beforeinstallprompt를 잡아 두었다가 버튼을 누를 때 네이티브 설치 창을 띄운다.
+   iOS Safari 등 미지원: 1줄 토스트(공유 버튼 → 홈 화면에 추가)만 띄운다.
+   이미 홈 화면에서 실행 중(standalone)이면 버튼을 숨긴다. */
+(function(){
+  var btn = document.getElementById("pwaInstallBtn");
+  if(!btn) return;
+  var deferred = null;
+  function isStandalone(){
+    try{
+      if(window.navigator.standalone === true) return true;
+      if(window.matchMedia && (window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: minimal-ui)").matches)) return true;
+    }catch(e){}
+    return false;
+  }
+  if(isStandalone()) btn.hidden = true;
+  window.addEventListener("beforeinstallprompt", function(ev){
+    try{ ev.preventDefault(); }catch(e){}
+    deferred = ev;
+    btn.hidden = false;
+  });
+  window.addEventListener("appinstalled", function(){
+    deferred = null;
+    btn.hidden = true;
+    try{ pkTrack("ev/ja/pwa-installed", "홈 화면에 추가 완료"); }catch(e){}
+    try{ toast("홈 화면에 추가했어요"); }catch(e){}
+  });
+  btn.addEventListener("click", function(){
+    try{ pkTrack("ev/ja/pwa-install", "홈 화면에 추가"); }catch(e){}
+    if(deferred){
+      try{
+        var p = deferred.prompt();
+        deferred = null;
+        if(p && p.then) p.then(function(){}, function(){});
+      }catch(e){ deferred = null; }
+      return;
+    }
+    var ua = navigator.userAgent || "";
+    var isIOS = /iPad|iPhone|iPod/.test(ua) || (ua.indexOf("Macintosh") >= 0 && navigator.maxTouchPoints > 1);
+    if(isIOS) toast("공유 버튼 → 홈 화면에 추가", 3200);
+    else if(/Android/i.test(ua)) toast("크롬 ⋮ 메뉴 → 홈 화면에 추가", 3200);
+    else toast("브라우저 메뉴 → 홈 화면에 추가", 3200);
   });
 })();
 </script>
